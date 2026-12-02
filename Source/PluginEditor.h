@@ -65,6 +65,7 @@ private:
     skellcore::ui::HardwareIconButton settingsButton { "Settings", skellcore::ui::HardwareGlyph::Settings,
         juce::Colour(CrispLookAndFeel::kArcActive), juce::Colour(0xff101410), juce::Colour(0xff091008) };
     bool shownMultiband = false;
+    bool shownAnalog = true;
     float meter = 0.f;
     // Shared knob setup helper
     void setupKnob (juce::Slider& knob, int tbW, int tbH);

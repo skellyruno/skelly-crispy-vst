@@ -76,6 +76,16 @@ void CrispLookAndFeel::drawToggleButton (juce::Graphics& g,
     g.setGradientFill(juce::ColourGradient(juce::Colour(highlighted ? 0xff242e25 : 0xff171d18), 0, bounds.getY(), juce::Colour(0xff101410), 0, bounds.getBottom(), false));
     g.fillRoundedRectangle(bounds, 4.f);
     g.setColour(edge); g.drawRoundedRectangle(bounds.reduced(.5f), 4.f, 1.f);
+    if(button.getButtonText()=="ADVANCED" || button.getButtonText()=="MULTIBAND") {
+        auto icon=bounds.removeFromLeft(27.f).withSizeKeepingCentre(13.f,13.f);auto c=icon.getCentre();
+        const auto ink=isOn?juce::Colour(kArcActive):juce::Colour(0xffa1b09e);
+        g.setColour(ink);
+        if(button.getButtonText()=="ADVANCED") {juce::Path arrow;float sy=isOn?-1.f:1.f;arrow.startNewSubPath(c.x-4.f,c.y-2.f*sy);arrow.lineTo(c.x,c.y+2.f*sy);arrow.lineTo(c.x+4.f,c.y-2.f*sy);g.strokePath(arrow,juce::PathStrokeType(1.45f));}
+        else {for(int i=0;i<3;++i){float h=i==1?11.f:6.f;g.fillRoundedRectangle(c.x-5.5f+float(i)*4.5f,c.y-h*.5f,2.f,h,.7f);}}
+        g.setFont(juce::Font(juce::FontOptions(11.f,juce::Font::bold)).withExtraKerningFactor(.065f));
+        g.setColour(isOn?juce::Colour(0xffd3ff83):juce::Colour(0xffe6eee4));g.drawText(button.getButtonText(),bounds.toNearestInt().reduced(2,0),juce::Justification::centredLeft,false);
+        return;
+    }
     auto lamp=bounds.removeFromLeft(19.f).withSizeKeepingCentre(6.f,6.f);
     g.setColour(juce::Colour(0xff080b0c));g.fillEllipse(lamp.expanded(1.f));
     g.setColour(isOn ? juce::Colour(kArcActive) : juce::Colour(0xff5c6b60));g.fillEllipse(lamp);
@@ -305,6 +315,8 @@ void CrispAudioProcessorEditor::updateLayout()
 void CrispAudioProcessorEditor::timerCallback()
 {
     if(shownMultiband!=multibandButton.getToggleState()) updateLayout();
+    const bool analog=processorRef.apvts.getRawParameterValue("analogMode")->load()>.5f;
+    if(analog!=shownAnalog){shownAnalog=analog;repaint(170,330,166,34);}
     float next=juce::jmax(processorRef.consumeOutputPeak(),meter*.86f);
     if(next<.001f)next=0.f;
     const bool changed = std::abs(next-meter) > .0001f;
@@ -349,15 +361,23 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillAll(palette.background);
     g.drawImageAt(artwork,0,0);
     // Studio-like low-glare toolbar, independent from the animated scene.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1b241b),0.f,0.f,juce::Colour(0xff0b100c),0.f,48.f,false));g.fillRect(0,0,560,48);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff222b23),0.f,0.f,juce::Colour(0xff0b100c),0.f,48.f,false));g.fillRect(0,0,560,48);
     g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(47,14.f,546.f);g.setColour(bone.withAlpha(.045f));g.drawHorizontalLine(1,14.f,546.f);
-    {juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(14,11,27,29);skellcore::ui::drawSkullKeyMark(g,14.f,11.f,bone,palette.background);}
+    juce::ColourGradient headerGlow(accent.withAlpha(.30f),15.f,47.f,accent.withAlpha(0.f),247.f,47.f,false);g.setGradientFill(headerGlow);g.fillRect(15.f,47.f,232.f,1.f);
+    // Crispy's celestial skull sigil: angular ivory, carved sockets, tilted orbit.
+    {juce::Graphics::ScopedSaveState saved(g);g.addTransform(juce::AffineTransform::translation(27.f,25.f));
+      juce::Path orbit;orbit.addEllipse(-17.f,-6.f,34.f,12.f);orbit.applyTransform(juce::AffineTransform::rotation(-.58f));g.setColour(accent.withAlpha(.60f));g.strokePath(orbit,juce::PathStrokeType(.85f));
+      juce::Path skull;skull.startNewSubPath(0,-13);skull.cubicTo(-7,-13,-11,-9,-11,-3);skull.quadraticTo(-11,3,-6,5);skull.lineTo(-5,10);skull.lineTo(0,12);skull.lineTo(5,10);skull.lineTo(6,5);skull.quadraticTo(11,3,11,-3);skull.cubicTo(11,-9,7,-13,0,-13);skull.closeSubPath();
+      juce::ColourGradient ivory(bone,-7,-11,juce::Colour(0xff90aa97),8,11,false);g.setGradientFill(ivory);g.fillPath(skull);
+      g.setColour(palette.background);for(float side:{-1.f,1.f}){juce::Path eye;eye.startNewSubPath(side*1.5f,-2);eye.quadraticTo(side*7.7f,-6,side*8.f,-1.f);eye.quadraticTo(side*7.3f,4.f,side*3.f,2.4f);eye.closeSubPath();g.fillPath(eye);}juce::Path nose;nose.addTriangle(0.f,1.5f,-1.8f,5.2f,1.8f,5.2f);g.fillPath(nose);g.drawHorizontalLine(7,-4.7f,4.7f);for(int i=-1;i<=1;++i)g.drawLine(float(i)*2.5f,7,float(i)*2.5f,10,.8f);
+      g.setColour(accent);g.fillEllipse(11.f,-12.f,2.5f,2.5f);}
+
     const auto titleFont=juce::Font(juce::FontOptions(22.f,juce::Font::bold)).withExtraKerningFactor(.045f);
     juce::GlyphArrangement glyphs;glyphs.addLineOfText(titleFont,"SKELLCRISPY",50.f,31.f);
     g.setColour(bone);for(int i=0;i<5;++i)glyphs.getGlyph(i).draw(g);
     g.setColour(accent);for(int i=5;i<glyphs.getNumGlyphs();++i)glyphs.getGlyph(i).draw(g);
-    text("HARMONIC SATURATION",{51,35,225,11},9,muted);
-    text("PRESET",{280,12,48,25},9.5f,muted.withAlpha(.85f),juce::Justification::centredRight,true);
+    text("HARMONIC SATURATION",{51,34,225,12},9.5f,muted);
+    text("PRESET",{278,12,49,25},10.f,muted.withAlpha(.91f),juce::Justification::centredRight,true);
     const float level=juce::jlimit(0.f,1.f,meter);
     constexpr int n=48;const float slot=532.f/float(n);const int lit=juce::jlimit(0,n,juce::roundToInt(level*float(n)));
     for(int i=0;i<n;++i){const bool on=i<lit;const float h=on?3.4f:2.f;g.setColour(on?accent.interpolatedWith(juce::Colour(0xffd3ff83),float(i)/float(n)).withAlpha(.55f+.45f*float(i)/float(n)):palette.boneFaint.withAlpha(.9f));g.fillRoundedRectangle(14.f+slot*float(i),57.f-h*.5f,slot-2.2f,h,1.f);}
@@ -379,11 +399,24 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
             g.setGradientFill(thread);g.strokePath(trail,juce::PathStrokeType(.8f));}
         crispy::drawSkeleton(g,{164,72,232,260},wispPhase,level,skeletonPose);
     }
-    text(shownMultiband?"LOW / MID":"SATURATION",{20,91,142,18},10,muted,juce::Justification::centred,true);
-    text(shownMultiband?"HIGH / MIX":"OUTPUT MIX",{398,91,142,18},10,muted,juce::Justification::centred,true);
+    text(shownMultiband?"LOW / MID":"SATURATION",{20,91,142,18},10,accent.withAlpha(.82f),juce::Justification::centred,true);
+    text(shownMultiband?"HIGH / MIX":"OUTPUT MIX",{398,91,142,18},10,crispy::cosmic::roleColour(1).withAlpha(.90f),juce::Justification::centred,true);
     g.setColour(muted.withAlpha(.20f));g.drawHorizontalLine(110,68,114);g.drawHorizontalLine(110,446,492);
     if(shownMultiband){g.setColour(palette.boneFaint.withAlpha(.28f));g.drawHorizontalLine(218,24,156);g.drawHorizontalLine(218,404,536);}
-    panel({14,336,532,23},juce::Colour(0xff1a231b).withAlpha(.90f),juce::Colour(0xff0d130e).withAlpha(.90f));if(shownMultiband)text("200 Hz / 4 kHz",{145,337,175,20},9,muted.withAlpha(.82f),juce::Justification::centred);text("v" + juce::String(JucePlugin_VersionString),{492,337,45,20},9,muted.withAlpha(.76f),juce::Justification::centredRight);
+    // Full-width control rail; the centre remains uncluttered in single band.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff202a21),0,329,juce::Colour(0xff0a100b),0,366,false));g.fillRect(0,329,560,37);
+    g.setColour(bone.withAlpha(.06f));g.drawHorizontalLine(332,14.f,546.f);
+    g.setColour(juce::Colour(0xff3a5140));g.drawHorizontalLine(329,14.f,546.f);
+    g.setColour(accent.withAlpha(.18f));g.drawHorizontalLine(330,205.f,355.f);
+    if(shownMultiband)text("200 Hz / 4 kHz",{170,337,166,20},10,muted,juce::Justification::centred);
+    else if(!advancedButton.getToggleState()) {
+        const bool analog=processorRef.apvts.getRawParameterValue("analogMode")->load()>.5f;
+        g.setColour(muted.withAlpha(.16f));g.drawHorizontalLine(348,191.f,211.f);g.drawHorizontalLine(348,309.f,329.f);
+        const auto status=analog?juce::Colour(0xffa3ff39):juce::Colour(0xffa7d6d4);
+        g.setColour(status.withAlpha(.16f));g.fillEllipse(223.f,344.f,7.f,7.f);g.setColour(status);g.fillEllipse(225.f,346.f,3.f,3.f);
+        text(analog?"ANALOG":"DIGITAL",{233,337,66,20},10,status,juce::Justification::centredLeft,true);
+    }
+    text("v"+juce::String(JucePlugin_VersionString),{499,336,47,22},9,muted.withAlpha(.78f),juce::Justification::centredRight);
     if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff1c251d).withAlpha(.62f),juce::Colour(0xff101611).withAlpha(.72f));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(401,26,534);}
 }
 void CrispAudioProcessorEditor::resized()
@@ -397,9 +430,9 @@ void CrispAudioProcessorEditor::resized()
     role(intensityKnob,intensityLabel,0);role(mixKnob,mixLabel,1);
     role(lowKnob,lowLabel,2);role(midKnob,midLabel,0);role(highKnob,highLabel,3);
     role(driveKnob,driveLabel,2);role(threshKnob,threshLabel,4);role(ratioKnob,ratioLabel,3);role(kneeKnob,kneeLabel,4);role(makeupKnob,makeupLabel,1);
-    presetMenu.setBounds(336,11,158,28);settingsButton.setBounds(507,9,37,32);multibandButton.setBounds(346,338,130,19);advancedButton.setBounds(19,338,120,19);
+    presetMenu.setBounds(336,11,158,28);settingsButton.setBounds(507,9,37,32);multibandButton.setBounds(347,335,142,25);advancedButton.setBounds(14,335,145,25);
     auto place=[](juce::Slider& s,juce::Label& l,int x,int y,int w,int h){s.setBounds(x,y,w,h);l.setBounds(x,y+h,w,16);};
     if(multibandButton.getToggleState()){place(lowKnob,lowLabel,34,116,112,83);place(midKnob,midLabel,34,222,112,83);place(highKnob,highLabel,414,116,112,83);place(mixKnob,mixLabel,414,222,112,83);}
-    else{place(intensityKnob,intensityLabel,14,128,154,154);place(mixKnob,mixLabel,392,128,154,154);}
+    else{place(intensityKnob,intensityLabel,10,123,162,160);place(mixKnob,mixLabel,388,123,162,160);}
     if(advancedButton.getToggleState()){analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
 }

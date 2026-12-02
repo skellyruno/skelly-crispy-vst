@@ -44,6 +44,17 @@ int main(int argc,char** argv)
     std::cout<<"Sculpture projection and depth "<<(sculptureOk?"PASS":"FAIL")<<" solid="<<solidPixels<<" changed="<<changedPixels<<" light range="<<maxLight-minLight<<"\n";
     std::cout<<"Studio role colors "<<(paletteOk?"PASS":"FAIL")<<"\n";
     ok &= sculptureOk && paletteOk;
+    // A proper planet has a shaded night-side and a ring projecting outside
+    // the sphere without painting opaque pixels into the distant corners.
+    const auto globe=crispy::cosmic::planet(0), ringed=crispy::cosmic::planet(1);
+    auto sample=[&](const juce::Image& im,float u,float v,float extent){return im.getPixelAt(juce::jlimit(0,im.getWidth()-1,int((u/extent+1)*im.getWidth()*.5f)),juce::jlimit(0,im.getHeight()-1,int((v/extent+1)*im.getHeight()*.5f)));};
+    int ringOutside=0;
+    for(int y=0;y<ringed.getHeight();++y)for(int x=0;x<ringed.getWidth();++x){float u=(2.f*(x+.5f)/ringed.getWidth()-1.f)*1.37f,v=(2.f*(y+.5f)/ringed.getHeight()-1.f)*1.37f;if(u*u+v*v>1.065f*1.065f && ringed.getPixelAt(x,y).getAlpha()>30)++ringOutside;}
+    const bool planetDepth=sample(globe,-.48f,-.38f,1.08f).getGreen()>sample(globe,.65f,.32f,1.08f).getGreen()+35
+        && ringOutside>400 && ringed.getPixelAt(0,0).getAlpha()==0;
+    std::cout<<"Planet illumination and ring projection "<<(planetDepth?"PASS":"FAIL")<<" ring pixels="<<ringOutside<<"\n";
+    ok &= planetDepth;
+
     const auto bodyA=crispy::anatomy::render(0.f,.03f,0.f,.2f), bodyB=crispy::anatomy::render(.28f,.02f,1.f,.8f);
     int bodySolid=0, bodyMotion=0, bodyDark=255, bodyLight=0;
     for(int y=0;y<bodyA.getHeight();++y)for(int x=0;x<bodyA.getWidth();++x){auto a=bodyA.getPixelAt(x,y),b=bodyB.getPixelAt(x,y);if(a.getAlpha()){++bodySolid;bodyDark=std::min(bodyDark,int(a.getGreen()));bodyLight=std::max(bodyLight,int(a.getGreen()));}if(a!=b)++bodyMotion;}

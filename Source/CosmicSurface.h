@@ -56,29 +56,57 @@ inline juce::Image galaxy() {
     }
     return im;
 }
+// Orthographic sphere/ring renderer: both the near/far ring occlusion and
+// ring shadows use the same plane intersection.
 inline juce::Image planet(int type) {
-    constexpr int d=216;juce::Image im(juce::Image::ARGB,d,d,true);
-    const std::array<juce::Colour,5> dark{juce::Colour(0xff163b26),juce::Colour(0xff394540),juce::Colour(0xff3f3929),juce::Colour(0xff1d4246),juce::Colour(0xff414b35)};
-    const std::array<juce::Colour,5> light{juce::Colour(0xffc6df93),juce::Colour(0xffdce5db),juce::Colour(0xffdcc28d),juce::Colour(0xff9ad9d5),juce::Colour(0xffced3a9)};
+    constexpr int d=336;const bool ringed=type==1||type==2;
+    const float extent=ringed?1.37f:1.08f;
+    juce::Image im(juce::Image::ARGB,d,d,true);
+    const std::array<juce::Colour,5> dark{juce::Colour(0xff1c432c),juce::Colour(0xff354f4a),juce::Colour(0xff504331),juce::Colour(0xff1c4a4e),juce::Colour(0xff4b5940)};
+    const std::array<juce::Colour,5> light{juce::Colour(0xffc6e8a2),juce::Colour(0xffd6e7db),juce::Colour(0xffe8d09f),juce::Colour(0xffa9e8e5),juce::Colour(0xffd5dfb6)};
+    constexpr float lx=-.66f,ly=-.60f,lz=.452f;
+    constexpr float nx=.22f,ny=.90f,nz=.375f;
+    const float ndl=nx*lx+ny*ly+nz*lz;
+    const auto ringTint=type==1?juce::Colour(0xffc4d8c9):juce::Colour(0xffe2cca4);
     juce::Image::BitmapData pixels(im,juce::Image::BitmapData::writeOnly);
     for(int y=0;y<d;++y)for(int x=0;x<d;++x){
-        float u=(float(x)+.5f-d*.5f)/(d*.49f),v=(float(y)+.5f-d*.5f)/(d*.49f),r2=u*u+v*v;
-        if(r2>=1.f)continue;
-        float z=std::sqrt(1.f-r2);
-        float longitude=std::atan2(u,z),latitude=std::asin(v);
-        float tx=longitude*3.7f+float(type)*11.f,ty=latitude*3.7f;
-        float n=fbm(tx,ty),warp=fbm(tx*.8f+12.f,ty*.8f-9.f);
-        float bands=.5f+.5f*std::sin(ty*6.2f+warp*5.2f+tx*.48f+1.6f*fbm(tx*2.8f,ty*1.7f));
-        float detail=type==0||type==2 ? .22f+.40f*bands+.38f*n : juce::jlimit(0.f,1.f,(n-.12f)*1.9f);
-        detail=juce::jlimit(0.f,1.f,detail+.18f*(noise(tx*13.f,ty*13.f)-.5f));
-        if(type==4)detail*=.65f+.35f*noise(tx*11.f,ty*11.f);
-        float sun=juce::jmax(0.f,-.55f*u-.48f*v+.68f*z);
-        float shade=.10f+.90f*std::pow(sun,.70f),rim=std::pow(1.f-z,2.8f)*(.22f+.78f*sun);
-        auto c=dark[size_t(type)].interpolatedWith(light[size_t(type)],detail);
-        const float spec=std::pow(juce::jmax(0.f,-.36f*u-.31f*v+.88f*z),24.f)*.16f;
-        const float relief=.87f+.20f*noise(tx*16.f,ty*16.f)+.12f*(fbm(tx+0.08f,ty)-fbm(tx-0.08f,ty));
-        c=rgb(c.getFloatRed()*shade*relief+.22f*rim+spec,c.getFloatGreen()*shade*relief+.34f*rim+spec*.95f,c.getFloatBlue()*shade*relief+.28f*rim+spec*.78f);
-        pixels.setPixelColour(x,y,c.withAlpha(juce::jlimit(0.f,1.f,(1.f-std::sqrt(r2))*float(d)*.49f)));
+        float u=(2.f*(float(x)+.5f)/d-1.f)*extent,v=(2.f*(float(y)+.5f)/d-1.f)*extent,r2=u*u+v*v;
+        const float rad=std::sqrt(r2),z=std::sqrt(juce::jmax(0.f,1.f-r2));
+        juce::Colour out=juce::Colours::transparentBlack;
+        if(rad<1.055f){float rim=std::exp(-std::pow((rad-1.f)/.018f,2.f));float sunward=juce::jlimit(0.f,1.f,-.66f*u-.50f*v+.32f);out=juce::Colour(type==0?0xffa3ff72:0xff9fd8cc).withAlpha(.36f*rim*(.18f+.82f*sunward));}
+        if(r2<1.f){
+            const float longitude=std::atan2(u,z),latitude=std::asin(v),tx=longitude*3.4f+float(type)*11.f,ty=latitude*3.4f;
+            const float n=fbm(tx,ty),warp=fbm(tx*.65f+12.f,ty*.90f-9.f);
+            const float vort=fbm(tx*3.2f+5.f*warp,ty*1.9f-4.f*n);
+            const float bandCoord=ty*5.2f+warp*5.5f+tx*.25f+2.3f*vort;
+            const float bands=.5f+.5f*std::sin(bandCoord+.65f*std::sin(bandCoord*1.9f));
+            const float strata=.5f+.5f*std::sin(ty*18.f+warp*6.f+tx*.25f);
+            float detail=type==0||type==2 ? .09f+.31f*bands+.36f*n+.11f*strata+.16f*vort : juce::jlimit(0.f,1.f,(n-.18f)*2.0f+.18f*(vort-.5f));
+            detail=juce::jlimit(0.f,1.f,detail+.09f*(noise(tx*12.f,ty*12.f)-.5f));
+            if(type==4)detail*=.70f+.30f*noise(tx*11.f,ty*11.f);
+            const float sun=u*lx+v*ly+z*lz;
+            float daylight=juce::jlimit(0.f,1.f,(sun+.035f)/.16f);daylight=daylight*daylight*(3.f-2.f*daylight);
+            float shade=.17f+.94f*std::pow(juce::jmax(0.f,sun),.82f)*daylight;
+            if(ringed){const float t=-(nx*u+ny*v+nz*z)/ndl;if(t>0.f){float a=u+t*lx,b=v+t*ly,c=z+t*lz,rr=std::sqrt(a*a+b*b+c*c);if(rr>1.045f&&rr<1.37f){const float penumbra=juce::jlimit(0.f,1.f,juce::jmin(rr-1.045f,1.37f-rr)*32.f);shade*=1.f-penumbra*(.32f+.18f*noise(rr*48.f,0.f));}}}
+            const float fresnel=std::pow(1.f-z,2.8f),atmos=fresnel*(.12f+.49f*daylight);
+            auto c=dark[size_t(type)].interpolatedWith(light[size_t(type)],detail);
+            const float spec=std::pow(juce::jmax(0.f,-.44f*u-.32f*v+.84f*z),type==1?25.f:42.f)*(type==1?.25f:.11f)*daylight;
+            shade+=.12f*juce::jmax(0.f,.65f*u+.56f*v+.18f*z);
+            const float relief=.93f+.12f*noise(tx*15.f,ty*15.f)+.20f*(fbm(tx+.06f,ty)-fbm(tx-.06f,ty));
+            c=rgb(c.getFloatRed()*shade*relief+.20f*atmos+spec,c.getFloatGreen()*shade*relief+.43f*atmos+spec*.96f,c.getFloatBlue()*shade*relief+.35f*atmos+spec*.84f);
+            out=c.withAlpha(juce::jlimit(0.f,1.f,(1.f-rad)*d/(2.f*extent)));
+        }
+        if(ringed){const float rz=-(nx*u+ny*v)/nz,rr=std::sqrt(r2+rz*rz);
+            if(rr>1.065f&&rr<1.35f&&(r2>=1.f||rz>z)){
+                const float edge=juce::jlimit(0.f,1.f,juce::jmin(rr-1.065f,1.35f-rr)*80.f);
+                const float gap=1.f-.88f*std::exp(-std::pow((rr-1.24f)/.012f,2.f));
+                const float grain=.58f+.27f*std::sin(rr*112.f)+.15f*noise(rr*175.f,4.f);
+                const float t=-(u*lx+v*ly+rz*lz);const bool shadow=t>0.f && (u+t*lx)*(u+t*lx)+(v+t*ly)*(v+t*ly)+(rz+t*lz)*(rz+t*lz)<1.f;
+                const auto tint=ringTint.interpolatedWith(juce::Colour(0xff1b332c),shadow?.78f:.17f);
+                out=out.overlaidWith(tint.withAlpha(juce::jlimit(0.f,1.f,edge*gap*grain*(shadow?.33f:.84f))));
+            }
+        }
+        if(out.getAlpha())pixels.setPixelColour(x,y,out);
     }
     return im;
 }
@@ -89,31 +117,20 @@ inline juce::Colour roleColour(int type) noexcept {
 inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,float start,float end,int type,juce::Colour accent,bool hover) {
     // Five immutable textures are shared by all controls in this process, not regenerated per paint.
     static const std::array<juce::Image,5> worlds{planet(0),planet(1),planet(2),planet(3),planet(4)};
-    const auto c=b.getCentre();const float size=juce::jmin(b.getWidth(),b.getHeight()),r=size*.35f,orbit=size*.445f;
+    const auto c=b.getCentre();const float size=juce::jmin(b.getWidth(),b.getHeight()),r=size*.350f,orbit=size*.455f;
     const auto sphere=juce::Rectangle<float>(r*2,r*2).withCentre(c);
     juce::Graphics::ScopedSaveState save(g);
-    auto rings=[&](bool foreground){
-        if(type!=1 && type!=2)return;
-        const float tilt=-.38f,rx=r*1.27f,ry=r*.33f;
-        for(int i=0;i<5;++i){float factor=.84f+.055f*float(i);juce::Path band;
-            for(int j=0;j<=48;++j){float a=(foreground?0.f:juce::MathConstants<float>::pi)+juce::MathConstants<float>::pi*float(j)/48.f;
-                float x=rx*factor*std::cos(a),y=ry*factor*std::sin(a);
-                auto p=juce::Point<float>(c.x+x*std::cos(tilt)-y*std::sin(tilt),c.y+x*std::sin(tilt)+y*std::cos(tilt));
-                if(j==0)band.startNewSubPath(p);else band.lineTo(p);}
-            g.setColour(juce::Colour(type==1?0xffc9d8cc:0xffd2c8a4).withAlpha((foreground?.50f:.25f)*(i%2==0?1.f:.33f)));
-            g.strokePath(band,juce::PathStrokeType(juce::jmax(.4f,size*.009f)));}
-    };
-    juce::ColourGradient halo(accent.withAlpha(hover?.14f:.065f),c.x,c.y,accent.withAlpha(0.f),c.x+size*.50f,c.y,true);g.setGradientFill(halo);g.fillEllipse(b);
-    g.setColour(juce::Colour(0xff06080e).withAlpha(.84f));g.fillEllipse(sphere.expanded(size*.018f).translated(0,size*.025f));
-    rings(false);g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);g.drawImage(worlds[size_t(type)],sphere);rings(true);
-    juce::Path atmosphere;atmosphere.addCentredArc(c.x,c.y,r,r,0.f,-1.75f,.95f,true);
-    g.setColour(juce::Colour(0xffcbdcc3).withAlpha(.36f));g.strokePath(atmosphere,juce::PathStrokeType(juce::jmax(.6f,size*.010f)));
-    g.setColour(juce::Colour(0xff7cae95).withAlpha(.17f));g.drawEllipse(sphere.expanded(.6f),.75f);
+    juce::ColourGradient halo(accent.withAlpha(hover?.15f:.07f),c.x-r*.24f,c.y-r*.30f,accent.withAlpha(0.f),c.x+size*.49f,c.y,true);g.setGradientFill(halo);g.fillEllipse(b);
+    const float extent=(type==1||type==2)?1.37f:1.08f;
+    g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
+    juce::ColourGradient shadow(juce::Colour(0xff020504).withAlpha(.63f),c.x,c.y+r*.20f,juce::Colours::transparentBlack,c.x+r*1.3f,c.y,true);
+    g.setGradientFill(shadow);g.fillEllipse(sphere.expanded(r*.32f));
+    g.setOpacity(1.f);g.drawImage(worlds[size_t(type)],sphere.withSizeKeepingCentre(2*r*extent,2*r*extent));
     // The orbital arc is the parameter readout; the planet itself remains tactile and legible.
     juce::Path track,active;track.addCentredArc(c.x,c.y,orbit,orbit,0,start,end,true);active.addCentredArc(c.x,c.y,orbit,orbit,0,start,start+(end-start)*value,true);
     g.setColour(juce::Colour(0xff7c9988).withAlpha(.35f));g.strokePath(track,juce::PathStrokeType(1.15f));
     juce::Path echo;echo.addCentredArc(c.x,c.y,orbit+1.8f,orbit+1.8f,0,start,end,true);g.setColour(accent.withAlpha(.08f));g.strokePath(echo,juce::PathStrokeType(.65f));
-    g.setColour(accent.withAlpha(hover?.20f:.09f));g.strokePath(active,juce::PathStrokeType(3.6f));g.setColour(accent);g.strokePath(active,juce::PathStrokeType(1.35f));
+    g.setColour(accent.withAlpha(hover?.20f:.09f));g.strokePath(active,juce::PathStrokeType(3.6f));g.setColour(accent);g.strokePath(active,juce::PathStrokeType(1.6f));
     for(int i=0;i<=10;++i){float a=start+(end-start)*float(i)/10.f,s=std::sin(a),co=std::cos(a);g.setColour(accent.withAlpha(i%5==0?.54f:.23f));g.drawLine(c.x+s*(orbit+2),c.y-co*(orbit+2),c.x+s*(orbit+4.3f),c.y-co*(orbit+4.3f),.8f);}
     float a=start+(end-start)*value;auto p=juce::Point<float>(c.x+orbit*std::sin(a),c.y-orbit*std::cos(a));float moon=juce::jlimit(2.6f,5.2f,size*.047f);
     g.setColour(accent.withAlpha(.20f));g.fillEllipse(juce::Rectangle<float>(moon*2.7f,moon*2.7f).withCentre(p));g.setColour(juce::Colour(0xfff3edce));g.fillEllipse(juce::Rectangle<float>(moon,moon).withCentre(p));
