@@ -34,6 +34,16 @@ int main(int argc,char** argv)
         auto errors=quick4::selectCombo(*combo,2,[&]{juce::MessageManager::getInstance()->runDispatchLoopUntil(100);},[&]{juce::StringArray e;if(std::abs(processor.apvts.getRawParameterValue("drive")->load()-4.f)>.051f||processor.apvts.getRawParameterValue("analogMode")->load()>.5f)e.add("EDM preset mismatch");return e;});
         ok &= errors.isEmpty();std::cout<<"Preset menu semantic selection "<<(errors.isEmpty()?"PASS":"FAIL")<<"\n";
     }
+    // Exercise a real planet knob via its existing JUCE SliderAttachment.
+    bool planetBinding=false;
+    for(int i=0;i<editor->getNumChildComponents();++i)if(auto* slider=dynamic_cast<juce::Slider*>(editor->getChildComponent(i))){
+        if(slider->isVisible() && slider->getProperties().contains("cosmicPlanet") && slider->getMaximum()==100.0 && slider->getValue()==50.0){
+            slider->setValue(73.0,juce::sendNotificationSync);
+            planetBinding=std::abs(processor.apvts.getRawParameterValue("intensity")->load()-73.f)<.051f;
+            slider->setValue(50.0,juce::sendNotificationSync);break;
+        }
+    }
+    ok &= planetBinding;std::cout<<"Planet knob parameter binding "<<(planetBinding?"PASS":"FAIL")<<"\n";
     // Exact round trip of the modified 12-parameter state on independent instances.
     auto roundTrip=quick4::presetRoundTrip(processor,recalled);
     ok &= bool(roundTrip.getProperty("passed",false));
