@@ -45,8 +45,8 @@ int main(int argc,char** argv)
         if(auto* b=dynamic_cast<juce::ToggleButton*>(editor->getChildComponent(i)))
             if(b->getButtonText()=="ADVANCED")advanced=b;
     sc::Options options;options.project="Skell Crispy";
-    options.scenes={{"default",560,366,0,0,false},{"multiband",560,366,0,1,false},{"advanced",560,510,0,1,true},{"advanced_single",560,510,0,0,true},{"active",560,366,0,0,false}};
-    options.mustDiffer={{"default","multiband"},{"advanced","advanced_single"},{"default","active"}};
+    options.scenes={{"default",560,366,0,0,false},{"multiband",560,366,0,1,false},{"advanced",560,510,0,1,true},{"advanced_single",560,510,0,0,true},{"active",560,366,0,0,false},{"idle_later",560,366,0,0,false}};
+    options.mustDiffer={{"default","multiband"},{"advanced","advanced_single"},{"default","active"},{"default","idle_later"}};
     options.configure=[&](const sc::Scene& scene){
         processor.prepareToPlay(48000,512);
         mb->setValueNotifyingHost(scene.mode?1.f:0.f);

@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "SkellCore/SkellHardwareUI.h"
 
 // =============================================================================
 //  CrispLookAndFeel  —  Dark minimal style
@@ -30,7 +31,7 @@ public:
     static constexpr auto kBackground = 0xff101213;  // near-black navy
     static constexpr auto kKnobBody   = 0xff222729;  // dark surface
     static constexpr auto kKnobRim    = 0xff454b4d;  // subtle rim
-    static constexpr auto kArcActive  = 0xff83e4e9;  // soft sky-blue
+    static constexpr auto kArcActive  = 0xff78e6a4;  // soft sky-blue
     static constexpr auto kArcTrack   = 0xff252535;  // dim track
     static constexpr auto kText       = 0xffe0e4df;  // light lavender
     static constexpr auto kDot        = 0xffffffff;  // pure white indicator
@@ -56,6 +57,10 @@ public:
 private:
     void timerCallback() override;
     juce::Image artwork;
+    float wispPhase = 0.f;
+    bool animateWisp = true;
+    skellcore::ui::HardwareIconButton settingsButton { "Settings", skellcore::ui::HardwareGlyph::Settings,
+        juce::Colour(CrispLookAndFeel::kArcActive), juce::Colour(0xff272e2b), juce::Colour(0xff070b09) };
     bool shownMultiband = false;
     float meter = 0.f;
     // Shared knob setup helper
