@@ -1,39 +1,103 @@
 #pragma once
+
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
-#include <SkellCore/StudioUI.h>
-#include <SkellCore/WorldLink.h>
 
-class SkellAudioProcessorEditor final : public juce::AudioProcessorEditor, private juce::Timer {
+// =============================================================================
+//  CrispLookAndFeel  —  Dark minimal style
+// =============================================================================
+class CrispLookAndFeel : public juce::LookAndFeel_V4
+{
 public:
-  explicit SkellAudioProcessorEditor(SkellAudioProcessor&);
-  ~SkellAudioProcessorEditor() override;
-  void paint(juce::Graphics&) override;
-  void resized() override;
+    CrispLookAndFeel();
 
-  // UI-only theme switch for the shared headless renderer and any host editor.
-  // persist=false permits repeatable screenshot tests without changing preferences.
-  void setStudioSkin(skellcore::ui::StudioSkin skin, bool persist = false);
-  skellcore::ui::StudioSkin studioSkin() const noexcept { return skin_.skin(); }
+    void drawRotarySlider (juce::Graphics&,
+                           int x, int y, int width, int height,
+                           float sliderPosProportional,
+                           float rotaryStartAngle,
+                           float rotaryEndAngle,
+                           juce::Slider&) override;
+
+    void drawLabel (juce::Graphics&, juce::Label&) override;
+    juce::Font getLabelFont (juce::Label&) override;
+    juce::Font getComboBoxFont (juce::ComboBox&) override;
+
+    void drawToggleButton (juce::Graphics&, juce::ToggleButton&,
+                           bool shouldDrawButtonAsHighlighted,
+                           bool shouldDrawButtonAsDown) override;
+
+    // Colour palette
+    static constexpr auto kBackground = 0xff101213;  // near-black navy
+    static constexpr auto kKnobBody   = 0xff222729;  // dark surface
+    static constexpr auto kKnobRim    = 0xff454b4d;  // subtle rim
+    static constexpr auto kArcActive  = 0xff83e4e9;  // soft sky-blue
+    static constexpr auto kArcTrack   = 0xff252535;  // dim track
+    static constexpr auto kText       = 0xffe0e4df;  // light lavender
+    static constexpr auto kDot        = 0xffffffff;  // pure white indicator
+};
+
+// =============================================================================
+//  CrispAudioProcessorEditor
+// =============================================================================
+class CrispAudioProcessorEditor : public juce::AudioProcessorEditor,
+                                   public juce::Button::Listener,
+                                   public juce::ComboBox::Listener,
+                                   private juce::Timer
+{
+public:
+    explicit CrispAudioProcessorEditor (CrispAudioProcessor&);
+    ~CrispAudioProcessorEditor() override;
+
+    void paint (juce::Graphics&) override;
+    void resized() override;
+    void buttonClicked (juce::Button*) override;
+    void comboBoxChanged (juce::ComboBox* comboBoxThatHasChanged) override;
 
 private:
-  void timerCallback() override;
-  skellcore::ui::StudioLookAndFeel skin_;
-  skellcore::world::WorldLink& world_;
-  // A transparent hit target over the vector skull-key mark; no extra UI chrome.
-  struct SkullMarkHit final : juce::Button {
-    SkullMarkHit() : juce::Button("Cycle SkellCore skin") {
-      setMouseCursor(juce::MouseCursor::PointingHandCursor);
-      setComponentID("skellcore.skull-theme");
-      setTooltip("Click skull to change the SKELL appearance");
-    }
-    void paintButton(juce::Graphics&, bool, bool) override {}
-  } skullMark_;
-  juce::ComboBox skinSelector_;
-  juce::TextButton worldButton_{"JOIN WORLD"};
-  juce::Label worldStatus_;
-  juce::Slider gain;
-  juce::Label title;
-  juce::AudioProcessorValueTreeState::SliderAttachment gainAttachment;
-  JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR(SkellAudioProcessorEditor)
+    void timerCallback() override;
+    juce::Image artwork;
+    bool shownMultiband = false;
+    float meter = 0.f;
+    // Shared knob setup helper
+    void setupKnob (juce::Slider& knob, int tbW, int tbH);
+    // Show/hide knobs and re-layout based on multiband state
+    void updateLayout();
+
+    CrispAudioProcessor& processorRef;
+    CrispLookAndFeel laf;
+
+    // ── Single-band ───────────────────────────────────────────────────────────
+    juce::Slider intensityKnob;
+    juce::Label  intensityLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> intensityAttachment;
+
+    // ── Multiband knobs ───────────────────────────────────────────────────────
+    juce::Slider lowKnob,  midKnob,  highKnob;
+    juce::Label  lowLabel, midLabel, highLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> lowAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> midAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> highAttachment;
+
+    // ── Mix (always visible) ──────────────────────────────────────────────────
+    juce::Slider mixKnob;
+    juce::Label  mixLabel;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> mixAttachment;
+
+    // ── Multiband toggle ──────────────────────────────────────────────────────
+    juce::ToggleButton multibandButton;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> multibandAttachment;
+
+    // ── Presets & Advanced ────────────────────────────────────────────────────
+    juce::ComboBox presetMenu;
+
+    juce::ToggleButton advancedButton { "ADVANCED" };
+    juce::ToggleButton analogToggle { "ANALOG MODE" };
+
+    juce::Slider driveKnob, threshKnob, ratioKnob, kneeKnob, makeupKnob;
+    juce::Label driveLabel, threshLabel, ratioLabel, kneeLabel, makeupLabel;
+
+    std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveAttachment, threshAttachment, ratioAttachment, kneeAttachment, makeupAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> analogAttachment;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CrispAudioProcessorEditor)
 };

@@ -1,44 +1,99 @@
 cmake_minimum_required(VERSION 3.22)
-project(SkellCoreVSTTemplate VERSION 1.0.0 LANGUAGES C CXX)
+
+project(Crisp VERSION 1.2.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED YES)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# ── Fetch JUCE ────────────────────────────────────────────────────────────────
 include(FetchContent)
+FetchContent_Declare(
+    JUCE
+    GIT_REPOSITORY https://github.com/juce-framework/JUCE.git
+    GIT_TAG        8.0.15
+    GIT_SHALLOW    TRUE
+)
 if(DEFINED JUCE_PATH AND EXISTS "${JUCE_PATH}/CMakeLists.txt")
   add_subdirectory("${JUCE_PATH}" JUCE)
 else()
-  FetchContent_Declare(JUCE GIT_REPOSITORY https://github.com/juce-framework/JUCE.git GIT_TAG 8.0.12 GIT_SHALLOW TRUE)
   FetchContent_MakeAvailable(JUCE)
 endif()
-add_subdirectory(SkellCore)
-juce_add_plugin(SkellPlugin
-  COMPANY_NAME "Skell Audio"
-  BUNDLE_ID "audio.skell.quickstart"
-  PLUGIN_MANUFACTURER_CODE SkAu
-  PLUGIN_CODE Sk01
-  FORMATS VST3 Standalone
-  PRODUCT_NAME "Skell Quickstart"
-  IS_SYNTH FALSE
-  NEEDS_MIDI_INPUT FALSE
-  NEEDS_MIDI_OUTPUT FALSE
-  IS_MIDI_EFFECT FALSE
-  COPY_PLUGIN_AFTER_BUILD FALSE)
-juce_generate_juce_header(SkellPlugin)
-target_sources(SkellPlugin PRIVATE Source/PluginProcessor.cpp Source/PluginProcessor.h Source/PluginEditor.cpp Source/PluginEditor.h)
-target_compile_features(SkellPlugin PRIVATE cxx_std_17)
-target_compile_definitions(SkellPlugin PUBLIC JUCE_VST3_CAN_REPLACE_VST2=0)
-target_compile_definitions(SkellPlugin PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-target_link_libraries(SkellPlugin PRIVATE juce::juce_audio_utils juce::juce_audio_processors juce::juce_gui_extra)
+set(CRISPY_FORMATS VST3 Standalone)
+if(APPLE)
+  list(APPEND CRISPY_FORMATS AU)
+endif()
 
-target_link_libraries(SkellPlugin PRIVATE SkellCore::DSP SkellCore::UI)
+# ── Plugin target ─────────────────────────────────────────────────────────────
+juce_add_plugin(Crisp
+    COMPANY_NAME            "Skell Audio"
+    COMPANY_WEBSITE         ""
+    BUNDLE_ID               "audio.skell.crispy"
+    PLUGIN_MANUFACTURER_CODE SkAu
+    PLUGIN_CODE             Crsy
+    FORMATS                 ${CRISPY_FORMATS}
+    PRODUCT_NAME            "Skell Crispy"
+    IS_SYNTH                FALSE
+    NEEDS_MIDI_INPUT        FALSE
+    NEEDS_MIDI_OUTPUT       FALSE
+    IS_MIDI_EFFECT          FALSE
+    EDITOR_WANTS_KEYBOARD_FOCUS FALSE
+    COPY_PLUGIN_AFTER_BUILD FALSE
+    VST3_CATEGORIES         "Fx" "Distortion" "Dynamics"
+    AU_MAIN_TYPE            kAudioUnitType_Effect
+)
 
-# Optional real-editor renderer. No DAW, audio hardware or mock editor required.
-option(SKELLCORE_BUILD_UI_RENDERER "Build template editor screenshot smoke test" OFF)
-if(SKELLCORE_BUILD_UI_RENDERER)
-  add_executable(SkellCoreUISmokeRenderer tools/SkellCoreUiRendererMain.cpp)
-  target_include_directories(SkellCoreUISmokeRenderer PRIVATE
-    "${CMAKE_CURRENT_BINARY_DIR}/SkellPlugin_artefacts/JuceLibraryCode")
-  target_link_libraries(SkellCoreUISmokeRenderer PRIVATE
-    SkellPlugin SkellCore::DSP SkellCore::UIRenderer
-    juce::juce_audio_utils juce::juce_gui_extra)
-  target_compile_definitions(SkellCoreUISmokeRenderer PRIVATE
-    JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0)
-  target_compile_features(SkellCoreUISmokeRenderer PRIVATE cxx_std_17)
+# ── Generate JuceHeader.h ─────────────────────────────────────────────────────
+juce_generate_juce_header(Crisp)
+
+# ── Sources ───────────────────────────────────────────────────────────────────
+target_sources(Crisp
+    PRIVATE
+        Source/PluginProcessor.cpp
+        Source/PluginEditor.cpp
+)
+
+# ── Compile definitions ───────────────────────────────────────────────────────
+target_compile_definitions(Crisp
+    PUBLIC
+        JUCE_WEB_BROWSER=0
+        JUCE_USE_CURL=0
+        JUCE_VST3_CAN_REPLACE_VST2=0
+        JUCE_MODAL_LOOPS_PERMITTED=1
+)
+
+# ── Link libraries ────────────────────────────────────────────────────────────
+target_link_libraries(Crisp
+    PRIVATE
+        juce::juce_audio_utils
+        juce::juce_dsp
+    PUBLIC
+        juce::juce_recommended_config_flags
+        juce::juce_recommended_warning_flags
+)
+
+option(CRISPY_BUILD_TESTS "Build native regression and editor capture" ON)
+if(CRISPY_BUILD_TESTS)
+  enable_testing()
+  add_executable(CrispyDSPTests tests/DSPTests.cpp)
+  target_include_directories(CrispyDSPTests PRIVATE Source)
+  add_test(NAME CrispyDSPTests COMMAND CrispyDSPTests)
+  add_executable(CrispyShapeTests tests/ShapeTest.cpp)
+  target_include_directories(CrispyShapeTests PRIVATE Source)
+  add_test(NAME CrispyShapeTests COMMAND CrispyShapeTests)
+  add_executable(CrispyCapture tests/Capture.cpp)
+  target_include_directories(CrispyCapture PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Crisp_artefacts/JuceLibraryCode" Source)
+  target_link_libraries(CrispyCapture PRIVATE Crisp)
+  # Reuse the shared-code archive instead of compiling every JUCE module again.
+  target_include_directories(CrispyCapture PRIVATE "$<TARGET_PROPERTY:Crisp,INCLUDE_DIRECTORIES>")
+  target_compile_definitions(CrispyCapture PRIVATE "$<TARGET_PROPERTY:Crisp,COMPILE_DEFINITIONS>")
+  target_compile_definitions(CrispyCapture PRIVATE JUCE_WEB_BROWSER=0 JUCE_USE_CURL=0 JUCE_MODAL_LOOPS_PERMITTED=1)
+  if(DEFINED SKELLCORE_PATH AND EXISTS "${SKELLCORE_PATH}/include/SkellCore/HeadlessUIRenderer.h")
+    target_include_directories(CrispyCapture PRIVATE "${SKELLCORE_PATH}/include")
+    target_compile_definitions(CrispyCapture PRIVATE CRISPY_SKELLCORE=1)
+  endif()
+  if(DEFINED QUICK4_PATH AND EXISTS "${QUICK4_PATH}/include/quick4/AudioAB.h")
+    target_include_directories(CrispyCapture PRIVATE "${QUICK4_PATH}/include")
+    target_compile_definitions(CrispyCapture PRIVATE CRISPY_QUICK4=1)
+  endif()
 endif()

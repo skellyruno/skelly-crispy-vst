@@ -1,0 +1,82 @@
+#include "PluginProcessor.h"
+#include "PluginEditor.h"
+#include <iostream>
+#if CRISPY_QUICK4
+#include <quick4/AudioAB.h>
+#endif
+#if CRISPY_SKELLCORE
+#include <SkellCore/HeadlessUIRenderer.h>
+#endif
+int main(int argc,char** argv)
+{
+    juce::ScopedJuceInitialiser_GUI init;
+    CrispAudioProcessor processor; processor.prepareToPlay(48000,512);
+    auto out=juce::File(argc>1?juce::String(argv[1]):juce::File::getCurrentWorkingDirectory().getFullPathName());out.createDirectory();
+    // State persistence and all existing parameter IDs are checked before opening the real editor.
+    juce::MemoryBlock state;
+    auto* drive=processor.apvts.getParameter("drive"); drive->setValueNotifyingHost(drive->convertTo0to1(7.f));
+    processor.getStateInformation(state);CrispAudioProcessor recalled;recalled.setStateInformation(state.getData(),int(state.getSize()));
+    if(std::abs(recalled.apvts.getRawParameterValue("drive")->load()-7.f)>.001f || recalled.getParameters().size()!=12){std::cerr<<"state FAIL\n";return 1;}
+    std::cout<<"state PASS (12 parameters, drive restored)\n";
+    drive->setValueNotifyingHost(drive->convertTo0to1(3.f));
+    std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());editor->setVisible(true);
+    auto* mb=processor.apvts.getParameter("multiband");
+    juce::AudioBuffer<float> signal(2,512);juce::MidiBuffer midi;
+    bool ok=true;
+#if CRISPY_QUICK4
+    // Exercise actual ComboBox notification path, not a manually synthesized state.
+    for(int i=0;i<editor->getNumChildComponents();++i)if(auto* combo=dynamic_cast<juce::ComboBox*>(editor->getChildComponent(i))){
+        auto errors=quick4::selectCombo(*combo,2,[&]{juce::MessageManager::getInstance()->runDispatchLoopUntil(100);},[&]{juce::StringArray e;if(std::abs(processor.apvts.getRawParameterValue("drive")->load()-4.f)>.051f||processor.apvts.getRawParameterValue("analogMode")->load()>.5f)e.add("EDM preset mismatch");return e;});
+        ok &= errors.isEmpty();std::cout<<"Preset menu semantic selection "<<(errors.isEmpty()?"PASS":"FAIL")<<"\n";
+    }
+    // Exact round trip of the modified 12-parameter state on independent instances.
+    auto roundTrip=quick4::presetRoundTrip(processor,recalled);
+    ok &= bool(roundTrip.getProperty("passed",false));
+    quick4::writeReport(out.getChildFile("state.json"),roundTrip);
+    const float defaults[]={50.f,50.f,50.f,50.f,100.f,0.f,1.f,3.f,-24.f,2.5f,12.f,5.f};
+    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup"};
+    for(size_t i=0;i<12;++i){auto* parameter=processor.apvts.getParameter(ids[i]);parameter->setValueNotifyingHost(parameter->convertTo0to1(defaults[i]));}
+    juce::MessageManager::getInstance()->runDispatchLoopUntil(150);
+#endif
+#if CRISPY_SKELLCORE
+    namespace sc=skellcore::ui::headless;
+    auto* advanced=static_cast<juce::ToggleButton*>(nullptr);
+    for(int i=0;i<editor->getNumChildComponents();++i)
+        if(auto* b=dynamic_cast<juce::ToggleButton*>(editor->getChildComponent(i)))
+            if(b->getButtonText()=="ADVANCED")advanced=b;
+    sc::Options options;options.project="Skell Crispy";
+    options.scenes={{"default",520,366,0,0,false},{"multiband",520,366,0,1,false},{"advanced",520,510,0,1,true},{"advanced_single",520,510,0,0,true},{"active",520,366,0,0,false}};
+    options.mustDiffer={{"default","multiband"},{"advanced","advanced_single"},{"default","active"}};
+    options.configure=[&](const sc::Scene& scene){
+        processor.prepareToPlay(48000,512);
+        mb->setValueNotifyingHost(scene.mode?1.f:0.f);
+        if(advanced)advanced->setToggleState(scene.browser,juce::sendNotificationSync);
+        if(scene.id=="active") {for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i)signal.setSample(ch,i,.22f*std::sin(float(i)*.13f));processor.processBlock(signal,midi);}
+        for(int i=0;i<30;++i)juce::MessageManager::getInstance()->runDispatchLoopUntil(15);
+    };
+    options.inspect=[&](){juce::StringArray issues;for(int i=0;i<editor->getNumChildComponents();++i){auto* child=editor->getChildComponent(i);if(child->isVisible() && !editor->getLocalBounds().contains(child->getBounds()))issues.add("Visible control outside editor");}return issues;};
+    auto report=sc::render(*editor,out.getChildFile("skellcore"),options);ok &= report.passed();
+    std::cout<<"SkellCore captures="<<report.captured<<" "<<(report.passed()?"PASS":"FAIL")<<" "<<report.errors.joinIntoString("; ")<<"\n";
+#else
+    auto capture=[&](const char* name){for(int i=0;i<25;++i)juce::MessageManager::getInstance()->runDispatchLoopUntil(15);auto image=editor->createComponentSnapshot(editor->getLocalBounds(),true,1.0f);auto file=out.getChildFile(name);file.deleteFile();juce::FileOutputStream stream(file);juce::PNGImageFormat png;return png.writeImageToStream(image,stream);};
+    ok=capture("default.png");mb->setValueNotifyingHost(1.f);ok &=capture("multiband.png");
+    for(int i=0;i<editor->getNumChildComponents();++i)if(auto* b=dynamic_cast<juce::ToggleButton*>(editor->getChildComponent(i)))if(b->getButtonText()=="ADVANCED"){b->setToggleState(true,juce::sendNotificationSync);break;}
+    ok &=capture("advanced.png");mb->setValueNotifyingHost(0.f);ok &=capture("advanced-single.png");
+#endif
+    editor.reset();
+    std::cout<<(ok?"capture PASS":"capture FAIL")<<std::endl;
+#if CRISPY_QUICK4
+    auto ab=out.getChildFile("quick4-ab");ab.createDirectory();
+    bool audioOk=quick4::renderAB(processor,ab,48000,512,3)==0;ok &= audioOk;
+    std::cout<<"Quick4 audio regression "<<(audioOk?"PASS":"FAIL")<<'\n';
+    for(double rate:{48000.,192000.}){
+        std::vector<std::unique_ptr<CrispAudioProcessor>> owned;std::vector<juce::AudioProcessor*> group;
+        for(int i=0;i<8;++i){auto p=std::make_unique<CrispAudioProcessor>();p->apvts.getParameter("multiband")->setValueNotifyingHost(1.f);p->setRateAndBufferSizeDetails(rate,128);p->prepareToPlay(rate,128);group.push_back(p.get());owned.push_back(std::move(p));}
+        auto timing=quick4::profile(group,{512,64,128,rate});
+        bool timingOk=bool(timing.getProperty("passed",false));ok &= timingOk;
+        quick4::writeReport(out.getChildFile("timing-"+juce::String(int(rate))+".json"),timing);
+        std::cout<<"Quick4 serial 8-instance profile at "<<rate<<" Hz "<<(timingOk?"PASS":"FAIL")<<"\n";
+    }
+#endif
+    return ok?0:1;
+}

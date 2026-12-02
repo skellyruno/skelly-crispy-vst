@@ -1,49 +1,154 @@
-#include <SkellCore/Core.h>
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
-#include <cmath>
-SkellAudioProcessor::SkellAudioProcessor()
- : AudioProcessor(BusesProperties().withInput("Input",juce::AudioChannelSet::stereo(),true).withOutput("Output",juce::AudioChannelSet::stereo(),true)),
-   parameters(*this,nullptr,"PARAMETERS",createLayout()) {}
-juce::AudioProcessorValueTreeState::ParameterLayout SkellAudioProcessor::createLayout() {
-  juce::AudioProcessorValueTreeState::ParameterLayout layout;
-  layout.add(std::make_unique<juce::AudioParameterFloat>(juce::ParameterID{"gain",1},"Gain",juce::NormalisableRange<float>(0.0f,2.0f,0.001f),1.0f));
-  return layout;
+
+// =============================================================================
+//  Parameter IDs
+// =============================================================================
+namespace ParamID
+{
+    static const juce::String intensity    { "intensity" };
+    static const juce::String intensityLow { "intensityLow" };
+    static const juce::String intensityMid { "intensityMid" };
+    static const juce::String intensityHigh{ "intensityHigh" };
+    static const juce::String mix          { "mix" };
+    static const juce::String multiband    { "multiband" };
+    static const juce::String analogMode   { "analogMode" };
+    static const juce::String drive        { "drive" };
+    static const juce::String threshold    { "threshold" };
+    static const juce::String ratio        { "ratio" };
+    static const juce::String knee         { "knee" };
+    static const juce::String makeup       { "makeup" };
 }
-bool SkellAudioProcessor::isBusesLayoutSupported(const BusesLayout& l) const {
-  auto input=l.getMainInputChannelSet();
-  return (input==juce::AudioChannelSet::mono() || input==juce::AudioChannelSet::stereo()) && input==l.getMainOutputChannelSet();
+
+// =============================================================================
+//  Parameter layout
+// =============================================================================
+juce::AudioProcessorValueTreeState::ParameterLayout
+CrispAudioProcessor::createParameterLayout()
+{
+    juce::AudioProcessorValueTreeState::ParameterLayout layout;
+
+    auto makeSatParam = [](const juce::String& id, const juce::String& name, float def)
+    {
+        return std::make_unique<juce::AudioParameterFloat> (
+            juce::ParameterID { id, 1 }, name,
+            juce::NormalisableRange<float> (0.0f, 100.0f, 0.1f), def,
+            juce::AudioParameterFloatAttributes{}
+                .withLabel ("%")
+                .withStringFromValueFunction ([] (float v, int) {
+                    return juce::String (v, 1) + " %";
+                }));
+    };
+
+    layout.add (makeSatParam (ParamID::intensity,     "Intensity",  50.0f));
+    layout.add (makeSatParam (ParamID::intensityLow,  "Low",        50.0f));
+    layout.add (makeSatParam (ParamID::intensityMid,  "Mid",        50.0f));
+    layout.add (makeSatParam (ParamID::intensityHigh, "High",       50.0f));
+    layout.add (makeSatParam (ParamID::mix,           "Mix",       100.0f));
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamID::multiband, 1 }, "Multiband", false));
+
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { ParamID::analogMode, 1 }, "Analog Mode", true));
+
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamID::drive, 1 }, "Drive",
+        juce::NormalisableRange<float> (1.0f, 10.0f, 0.1f), 3.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamID::threshold, 1 }, "Threshold",
+        juce::NormalisableRange<float> (-48.0f, 0.0f, 0.1f), -24.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamID::ratio, 1 }, "Ratio",
+        juce::NormalisableRange<float> (1.0f, 20.0f, 0.1f), 2.5f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamID::knee, 1 }, "Knee",
+        juce::NormalisableRange<float> (0.0f, 24.0f, 0.1f), 12.0f));
+    layout.add (std::make_unique<juce::AudioParameterFloat> (
+        juce::ParameterID { ParamID::makeup, 1 }, "Makeup",
+        juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 5.0f));
+
+    return layout;
 }
-void SkellAudioProcessor::prepareToPlay(double sampleRate, int) {
-  // 15 ms gain smoothing avoids clicks from DAW automation.
-  const auto safeRate = std::isfinite(sampleRate) ? juce::jlimit(1000.0, 192000.0, sampleRate) : 48000.0;
-  smoothedGain_.reset(safeRate, 0.015);
-  const auto* raw = parameters.getRawParameterValue("gain");
-  const float initial = raw ? raw->load() : 1.0f;
-  smoothedGain_.setCurrentAndTargetValue(std::isfinite(initial) ? juce::jlimit(0.0f, 2.0f, initial) : 1.0f);
+
+// =============================================================================
+//  Constructor / Destructor
+// =============================================================================
+CrispAudioProcessor::CrispAudioProcessor()
+    : AudioProcessor (BusesProperties()
+                          .withInput  ("Input",  juce::AudioChannelSet::stereo(), true)
+                          .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
+      apvts (*this, nullptr, "CrispState", createParameterLayout())
+{
+    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup"};
+    for(size_t i=0;i<params.size();++i) params[i]=apvts.getRawParameterValue(ids[i]);
 }
-void SkellAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer, juce::MidiBuffer&) {
-  juce::ScopedNoDenormals guard;
-  const int frames = buffer.getNumSamples();
-  if (frames <= 0) return;
-  const auto* raw = parameters.getRawParameterValue("gain");
-  const float requested = raw ? raw->load() : 1.0f;
-  const float target = std::isfinite(requested) ? juce::jlimit(0.0f, 2.0f, requested) : 1.0f;
-  smoothedGain_.setTargetValue(target);
-  if (!smoothedGain_.isSmoothing()) {
-    buffer.applyGain(target);
-  } else {
-    const auto initial = smoothedGain_.getCurrentValue();
-    const auto end = smoothedGain_.skip(frames);
-    buffer.applyGainRamp(0, frames, initial, end);
-  }
+
+CrispAudioProcessor::~CrispAudioProcessor() {}
+
+// =============================================================================
+//  Bus layout
+// =============================================================================
+bool CrispAudioProcessor::isBusesLayoutSupported (const BusesLayout& layouts) const
+{
+    const auto& in  = layouts.getMainInputChannelSet();
+    const auto& out = layouts.getMainOutputChannelSet();
+    if (in != out) return false;
+    return in == juce::AudioChannelSet::mono()
+        || in == juce::AudioChannelSet::stereo();
 }
-juce::AudioProcessorEditor* SkellAudioProcessor::createEditor() { return new SkellAudioProcessorEditor(*this); }
-void SkellAudioProcessor::getStateInformation(juce::MemoryBlock& dest) {
-  if(auto xml=parameters.copyState().createXml()) copyXmlToBinary(*xml,dest);
+
+// =============================================================================
+//  Prepare to play
+// =============================================================================
+crispy::Controls CrispAudioProcessor::readControls() const noexcept
+{
+    auto get=[&](size_t i){return params[i]->load(std::memory_order_relaxed);};
+    return {get(0)*.01f,get(1)*.01f,get(2)*.01f,get(3)*.01f,get(4)*.01f,
+            get(5),get(6),get(7),get(8),get(9),get(10),get(11)};
 }
-void SkellAudioProcessor::setStateInformation(const void* data,int size) {
-  if(auto xml=getXmlFromBinary(data,size))
-    if(xml->hasTagName(parameters.state.getType())) parameters.replaceState(juce::ValueTree::fromXml(*xml));
+void CrispAudioProcessor::prepareToPlay(double sampleRate,int)
+{
+    engine.prepare(sampleRate,readControls());
+    outputPeak.store(0.f,std::memory_order_relaxed);
+    setLatencySamples(0);
 }
-juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter() { return new SkellAudioProcessor(); }
+void CrispAudioProcessor::releaseResources() {}
+void CrispAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::MidiBuffer&)
+{
+    juce::ScopedNoDenormals noDenormals;
+    if(buffer.getNumChannels()==0 || buffer.getNumSamples()==0) return;
+    engine.set(readControls());
+    engine.process(buffer.getWritePointer(0),buffer.getNumChannels()>1?buffer.getWritePointer(1):nullptr,buffer.getNumSamples());
+    outputPeak.store(buffer.getMagnitude(0,buffer.getNumSamples()),std::memory_order_relaxed);
+}
+
+// =============================================================================
+//  State persistence
+// =============================================================================
+void CrispAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
+{
+    auto state = apvts.copyState();
+    std::unique_ptr<juce::XmlElement> xml (state.createXml());
+    copyXmlToBinary (*xml, destData);
+}
+
+void CrispAudioProcessor::setStateInformation (const void* data, int sizeInBytes)
+{
+    std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
+    if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
+        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+}
+
+// =============================================================================
+//  Editor / Factory
+// =============================================================================
+juce::AudioProcessorEditor* CrispAudioProcessor::createEditor()
+{
+    return new CrispAudioProcessorEditor (*this);
+}
+
+juce::AudioProcessor* JUCE_CALLTYPE createPluginFilter()
+{
+    return new CrispAudioProcessor();
+}
