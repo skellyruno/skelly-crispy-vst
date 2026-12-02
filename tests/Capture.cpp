@@ -36,6 +36,12 @@ int main(int argc,char** argv)
         if(a.getAlpha()>0){++solidPixels;minLight=std::min(minLight,int(a.getGreen()));maxLight=std::max(maxLight,int(a.getGreen()));}
         if(a!=b)++changedPixels;
     }
+    const auto& sculpt=crispy::skull3d::model();
+    const bool meshValid=sculpt.vertices.size()==size_t(crispy::skullmesh::vertexCount)
+        && sculpt.faces.size()==size_t(crispy::skullmesh::faceCount) && sculpt.vertices.size()>1000 && sculpt.faces.size()<10000;
+    int occluded=0;for(auto v:sculpt.vertices)if(v.ao<.8f&&v.visibility<.5f)++occluded;
+    std::cout<<"Blender mesh and baked occlusion "<<(meshValid&&occluded>20?"PASS":"FAIL")<<" vertices="<<sculpt.vertices.size()<<" faces="<<sculpt.faces.size()<<" occluded="<<occluded<<"\n";
+    ok &= meshValid && occluded>20;
     const bool sculptureOk=solidPixels>2000 && solidPixels<front.getWidth()*front.getHeight()*9/10
         && changedPixels>1000 && maxLight-minLight>65 && front.getPixelAt(0,0).getAlpha()==0;
     const bool paletteOk=crispy::cosmic::roleColour(0).getARGB()==0xffa3ff39u
@@ -47,9 +53,9 @@ int main(int argc,char** argv)
     // A proper planet has a shaded night-side and a ring projecting outside
     // the sphere without painting opaque pixels into the distant corners.
     const auto globe=crispy::cosmic::planet(0), ringed=crispy::cosmic::planet(1);
-    auto sample=[&](const juce::Image& im,float u,float v,float extent){return im.getPixelAt(juce::jlimit(0,im.getWidth()-1,int((u/extent+1)*im.getWidth()*.5f)),juce::jlimit(0,im.getHeight()-1,int((v/extent+1)*im.getHeight()*.5f)));};
+    auto sample=[&](const juce::Image& im,float u,float v,float extent){return im.getPixelAt(juce::jlimit(0,im.getWidth()-1,int((u/extent+1)*float(im.getWidth())*.5f)),juce::jlimit(0,im.getHeight()-1,int((v/extent+1)*float(im.getHeight())*.5f)));};
     int ringOutside=0;
-    for(int y=0;y<ringed.getHeight();++y)for(int x=0;x<ringed.getWidth();++x){float u=(2.f*(x+.5f)/ringed.getWidth()-1.f)*1.37f,v=(2.f*(y+.5f)/ringed.getHeight()-1.f)*1.37f;if(u*u+v*v>1.065f*1.065f && ringed.getPixelAt(x,y).getAlpha()>30)++ringOutside;}
+    for(int y=0;y<ringed.getHeight();++y)for(int x=0;x<ringed.getWidth();++x){float u=(2.f*(float(x)+.5f)/float(ringed.getWidth())-1.f)*1.37f,v=(2.f*(float(y)+.5f)/float(ringed.getHeight())-1.f)*1.37f;if(u*u+v*v>1.065f*1.065f && ringed.getPixelAt(x,y).getAlpha()>30)++ringOutside;}
     const bool planetDepth=sample(globe,-.48f,-.38f,1.08f).getGreen()>sample(globe,.65f,.32f,1.08f).getGreen()+35
         && ringOutside>400 && ringed.getPixelAt(0,0).getAlpha()==0;
     std::cout<<"Planet illumination and ring projection "<<(planetDepth?"PASS":"FAIL")<<" ring pixels="<<ringOutside<<"\n";

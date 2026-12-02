@@ -59,7 +59,7 @@ inline juce::Image galaxy() {
 // Orthographic sphere/ring renderer: both the near/far ring occlusion and
 // ring shadows use the same plane intersection.
 inline juce::Image planet(int type) {
-    constexpr int d=336;const bool ringed=type==1||type==2;
+    constexpr int d=448;const bool ringed=type==1||type==2;
     const float extent=ringed?1.37f:1.08f;
     juce::Image im(juce::Image::ARGB,d,d,true);
     const std::array<juce::Colour,5> dark{juce::Colour(0xff1c432c),juce::Colour(0xff354f4a),juce::Colour(0xff504331),juce::Colour(0xff1c4a4e),juce::Colour(0xff4b5940)};
@@ -78,29 +78,37 @@ inline juce::Image planet(int type) {
             const float longitude=std::atan2(u,z),latitude=std::asin(v),tx=longitude*3.4f+float(type)*11.f,ty=latitude*3.4f;
             const float n=fbm(tx,ty),warp=fbm(tx*.65f+12.f,ty*.90f-9.f);
             const float vort=fbm(tx*3.2f+5.f*warp,ty*1.9f-4.f*n);
-            const float bandCoord=ty*5.2f+warp*5.5f+tx*.25f+2.3f*vort;
+            const float vortexX=tx+1.4f*std::sin(ty*2.0f+warp*4.f), vortexY=ty+.65f*std::sin(tx*2.3f+vort*4.f);
+            const float eddy=fbm(vortexX*4.3f,vortexY*3.1f);
+            const float fine=fbm(vortexX*12.5f+4.f*eddy,vortexY*10.f-4.f*warp);
+            const float bandCoord=ty*5.2f+warp*5.5f+tx*.25f+2.3f*vort+1.4f*eddy;
             const float bands=.5f+.5f*std::sin(bandCoord+.65f*std::sin(bandCoord*1.9f));
             const float strata=.5f+.5f*std::sin(ty*18.f+warp*6.f+tx*.25f);
             float detail=type==0||type==2 ? .09f+.31f*bands+.36f*n+.11f*strata+.16f*vort : juce::jlimit(0.f,1.f,(n-.18f)*2.0f+.18f*(vort-.5f));
-            detail=juce::jlimit(0.f,1.f,detail+.09f*(noise(tx*12.f,ty*12.f)-.5f));
+            detail=juce::jlimit(0.f,1.f,detail+.18f*(fine-.46f)+.12f*(eddy-.5f));
             if(type==4)detail*=.70f+.30f*noise(tx*11.f,ty*11.f);
             const float sun=u*lx+v*ly+z*lz;
             float daylight=juce::jlimit(0.f,1.f,(sun+.035f)/.16f);daylight=daylight*daylight*(3.f-2.f*daylight);
-            float shade=.17f+.94f*std::pow(juce::jmax(0.f,sun),.82f)*daylight;
+            float shade=.13f+1.00f*std::pow(juce::jmax(0.f,sun),.82f)*daylight;
             if(ringed){const float t=-(nx*u+ny*v+nz*z)/ndl;if(t>0.f){float a=u+t*lx,b=v+t*ly,c=z+t*lz,rr=std::sqrt(a*a+b*b+c*c);if(rr>1.045f&&rr<1.37f){const float penumbra=juce::jlimit(0.f,1.f,juce::jmin(rr-1.045f,1.37f-rr)*32.f);shade*=1.f-penumbra*(.32f+.18f*noise(rr*48.f,0.f));}}}
             const float fresnel=std::pow(1.f-z,2.8f),atmos=fresnel*(.12f+.49f*daylight);
             auto c=dark[size_t(type)].interpolatedWith(light[size_t(type)],detail);
             const float spec=std::pow(juce::jmax(0.f,-.44f*u-.32f*v+.84f*z),type==1?25.f:42.f)*(type==1?.25f:.11f)*daylight;
             shade+=.12f*juce::jmax(0.f,.65f*u+.56f*v+.18f*z);
-            const float relief=.93f+.12f*noise(tx*15.f,ty*15.f)+.20f*(fbm(tx+.06f,ty)-fbm(tx-.06f,ty));
-            c=rgb(c.getFloatRed()*shade*relief+.20f*atmos+spec,c.getFloatGreen()*shade*relief+.43f*atmos+spec*.96f,c.getFloatBlue()*shade*relief+.35f*atmos+spec*.84f);
+            const float terrainSlope=(fbm(vortexX*6.f+.09f,vortexY*6.f)-fbm(vortexX*6.f-.09f,vortexY*6.f));
+            const float relief=.92f+.16f*fine+.28f*terrainSlope;
+            const float curl=fbm(vortexX*2.4f+3.f*warp,vortexY*3.6f-3.f*eddy);
+            const float cloud=std::pow(juce::jmax(0.f,curl-.37f),1.25f)*.55f*daylight;
+            c=c.interpolatedWith(light[size_t(type)],cloud);
+            const float limb=std::pow(1.f-z,4.f)*daylight;
+            c=rgb(c.getFloatRed()*shade*relief+.26f*atmos+spec+.12f*limb,c.getFloatGreen()*shade*relief+.51f*atmos+spec*.96f+.20f*limb,c.getFloatBlue()*shade*relief+.39f*atmos+spec*.84f+.15f*limb);
             out=c.withAlpha(juce::jlimit(0.f,1.f,(1.f-rad)*d/(2.f*extent)));
         }
         if(ringed){const float rz=-(nx*u+ny*v)/nz,rr=std::sqrt(r2+rz*rz);
             if(rr>1.065f&&rr<1.35f&&(r2>=1.f||rz>z)){
                 const float edge=juce::jlimit(0.f,1.f,juce::jmin(rr-1.065f,1.35f-rr)*80.f);
-                const float gap=1.f-.88f*std::exp(-std::pow((rr-1.24f)/.012f,2.f));
-                const float grain=.58f+.27f*std::sin(rr*112.f)+.15f*noise(rr*175.f,4.f);
+                const float gap=(1.f-.94f*std::exp(-std::pow((rr-1.24f)/.009f,2.f)))*(1.f-.66f*std::exp(-std::pow((rr-1.13f)/.005f,2.f)));
+                const float grain=.52f+.24f*std::sin(rr*142.f)+.12f*std::sin(rr*316.f)+.12f*noise(rr*225.f,4.f);
                 const float t=-(u*lx+v*ly+rz*lz);const bool shadow=t>0.f && (u+t*lx)*(u+t*lx)+(v+t*ly)*(v+t*ly)+(rz+t*lz)*(rz+t*lz)<1.f;
                 const auto tint=ringTint.interpolatedWith(juce::Colour(0xff1b332c),shadow?.78f:.17f);
                 out=out.overlaidWith(tint.withAlpha(juce::jlimit(0.f,1.f,edge*gap*grain*(shadow?.33f:.84f))));
@@ -117,7 +125,7 @@ inline juce::Colour roleColour(int type) noexcept {
 inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,float start,float end,int type,juce::Colour accent,bool hover) {
     // Five immutable textures are shared by all controls in this process, not regenerated per paint.
     static const std::array<juce::Image,5> worlds{planet(0),planet(1),planet(2),planet(3),planet(4)};
-    const auto c=b.getCentre();const float size=juce::jmin(b.getWidth(),b.getHeight()),r=size*.350f,orbit=size*.455f;
+    const auto c=b.getCentre();const float size=juce::jmin(b.getWidth(),b.getHeight()),r=size*((type==1||type==2)?.328f:.365f),orbit=size*.455f;
     const auto sphere=juce::Rectangle<float>(r*2,r*2).withCentre(c);
     juce::Graphics::ScopedSaveState save(g);
     juce::ColourGradient halo(accent.withAlpha(hover?.15f:.07f),c.x-r*.24f,c.y-r*.30f,accent.withAlpha(0.f),c.x+size*.49f,c.y,true);g.setGradientFill(halo);g.fillEllipse(b);
