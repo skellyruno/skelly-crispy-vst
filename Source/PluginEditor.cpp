@@ -313,7 +313,7 @@ void CrispAudioProcessorEditor::timerCallback()
     const bool visible = isVisible() && (getParentComponent() == nullptr || isShowing());
     if (animateWisp && visible)
         wispPhase = std::fmod(wispPhase + .018f + .012f * juce::jlimit(0.f, 1.f, meter), juce::MathConstants<float>::twoPi);
-    if (visible && (animateWisp || changed)) repaint(173, 81, 214, 240);
+    if (visible && (animateWisp || changed)) repaint(0, 65, 560, 268);
     const float settings[3][6]={{2.5f,-24.f,2.5f,12.f,4.f,1.f},{4.f,-18.f,4.f,6.f,5.f,0.f},{7.f,-24.f,10.f,0.f,7.f,0.f}};
     const char* ids[]={"drive","threshold","ratio","knee","makeup","analogMode"};
     int match=0;
@@ -321,14 +321,41 @@ void CrispAudioProcessorEditor::timerCallback()
     if(presetMenu.getSelectedId()!=match) { if(match==0) presetMenu.setText("Custom",juce::dontSendNotification); else presetMenu.setSelectedId(match,juce::dontSendNotification); }
 }
 
+// One continuous, cached galaxy canvas for both compact and advanced layouts.
+// Keep the centre bright and let the stars fade underneath the actual controls.
+static juce::Image makeIntegratedGalaxy()
+{
+    constexpr int width=560, height=510;
+    const auto base=skellcore::ui::skullPalette(skellcore::ui::SkullSkin::Ossuary).background;
+    juce::Image im(juce::Image::RGB,width,height,true);
+    juce::Graphics g(im);g.fillAll(base);
+    const auto galaxy=crispy::makeGalaxy();
+    g.drawImage(galaxy,0,-166,width,628,0,0,galaxy.getWidth(),galaxy.getHeight());
+    juce::ColourGradient veil(base.withAlpha(.96f),0.f,0.f,base.withAlpha(.91f),0.f,510.f,false);
+    veil.addColour(.13,base.withAlpha(.58f));veil.addColour(.24,base.withAlpha(.13f));
+    veil.addColour(.47,base.withAlpha(.09f));veil.addColour(.66,base.withAlpha(.42f));
+    veil.addColour(.81,base.withAlpha(.71f));g.setGradientFill(veil);g.fillAll();
+    juce::ColourGradient sides(base.withAlpha(.28f),0.f,0.f,base.withAlpha(.28f),560.f,0.f,false);
+    sides.addColour(.32,base.withAlpha(0.f));sides.addColour(.68,base.withAlpha(0.f));
+    g.setGradientFill(sides);g.fillAll();
+    juce::Random stars(93871);
+    for(int i=0;i<156;++i){const float x=stars.nextFloat()*560.f,y=stars.nextFloat()*510.f;
+        const float fade=std::exp(-std::pow((y-205.f)/144.f,2.f));
+        const float d=.65f+stars.nextFloat()*1.05f;
+        g.setColour(juce::Colour(0xffd8e6d0).withAlpha((.12f+stars.nextFloat()*.24f)*fade));
+        g.fillEllipse(x,y,d,d);}
+    return im;
+}
+
 void CrispAudioProcessorEditor::paint(juce::Graphics& g)
 {
-    if(!artwork.isValid())artwork=crispy::makeGalaxy();
+    if(!artwork.isValid())artwork=makeIntegratedGalaxy();
     const auto palette=skellcore::ui::skullPalette(skellcore::ui::SkullSkin::Ossuary);
     const auto muted=palette.boneDim, bone=palette.bone, accent=palette.accent;
     auto text=[&](const juce::String& t,juce::Rectangle<int> r,float size,juce::Colour c,juce::Justification j=juce::Justification::centredLeft,bool bold=false){g.setFont(juce::Font(juce::FontOptions(size,bold?juce::Font::bold:juce::Font::plain)));g.setColour(c);g.drawText(t,r,j,true);};
     auto panel=[&](juce::Rectangle<float> r,juce::Colour top,juce::Colour bottom){g.setGradientFill(juce::ColourGradient(top,r.getX(),r.getY(),bottom,r.getX(),r.getBottom(),false));g.fillRoundedRectangle(r,4.f);g.setColour(palette.line);g.drawRoundedRectangle(r.reduced(.5f),4.f,.85f);};
     g.fillAll(palette.background);
+    g.drawImageAt(artwork,0,0);
     {juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(14,11,27,29);skellcore::ui::drawSkullKeyMark(g,14.f,11.f,bone,palette.background);}
     const auto titleFont=juce::Font(juce::FontOptions(22.f,juce::Font::bold));
     juce::GlyphArrangement glyphs;glyphs.addLineOfText(titleFont,"SKELLCRISPY",50.f,31.f);
@@ -338,13 +365,28 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
     const float level=juce::jlimit(0.f,1.f,meter);
     constexpr int n=48;const float slot=532.f/float(n);const int lit=juce::jlimit(0,n,juce::roundToInt(level*float(n)));
     for(int i=0;i<n;++i){const bool on=i<lit;const float h=on?3.4f:2.f;g.setColour(on?accent.withAlpha(.55f+.45f*float(i)/float(n)):palette.boneFaint.withAlpha(.9f));g.fillRoundedRectangle(14.f+slot*float(i),57.f-h*.5f,slot-2.2f,h,1.f);}
-    panel({14,70,532,258},palette.panelHi,palette.panel);
-    panel({169,77,222,248},juce::Colour(0xff090b15),juce::Colour(0xff070a11));
-    {juce::Graphics::ScopedSaveState saved(g);juce::Path clip;clip.addRoundedRectangle(173,81,214,240,3);g.reduceClipRegion(clip);g.setOpacity(1.f);g.drawImage(artwork,173,81,214,240,0,0,428,480);crispy::drawSkeleton(g,{173,81,214,240},wispPhase,level);}
+    // No artwork frame or interior card: the figure inhabits the same space
+    // as the knobs. The cached field stays still while the apparition moves.
+    {juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(0,65,560,268);
+        for(int orbit=0;orbit<4;++orbit){juce::Path trail;
+            for(int j=0;j<=72;++j){const float t=float(j)/72.f;
+                const float x=18.f+524.f*t;
+                const float envelope=std::sin(juce::MathConstants<float>::pi*t);
+                const float y=206.f+envelope*(36.f*std::sin(t*6.3f+wispPhase+float(orbit)*.77f)+float(orbit-1)*7.f);
+                if(j==0)trail.startNewSubPath(x,y);else trail.lineTo(x,y);}
+            juce::ColourGradient haze(accent.withAlpha(0.f),18.f,206.f,accent.withAlpha(0.f),542.f,206.f,false);
+            haze.addColour(.45,accent.withAlpha(.014f+.012f*level));haze.addColour(.55,accent.withAlpha(.014f+.012f*level));
+            g.setGradientFill(haze);g.strokePath(trail,juce::PathStrokeType(9.f));
+            const auto mist=juce::Colour(0xffa4d1b1);
+            juce::ColourGradient thread(mist.withAlpha(0.f),18.f,206.f,mist.withAlpha(0.f),542.f,206.f,false);
+            thread.addColour(.47,mist.withAlpha(.045f+.018f*level));thread.addColour(.53,mist.withAlpha(.045f+.018f*level));
+            g.setGradientFill(thread);g.strokePath(trail,juce::PathStrokeType(.8f));}
+        crispy::drawSkeleton(g,{164,72,232,260},wispPhase,level);
+    }
     text(shownMultiband?"LOW / MID":"SATURATION",{20,93,142,18},10,muted,juce::Justification::centred,true);text(shownMultiband?"HIGH / MIX":"OUTPUT MIX",{398,93,142,18},10,muted,juce::Justification::centred,true);
     if(shownMultiband){g.setColour(juce::Colour(0xff2f2b23));g.drawHorizontalLine(218,24,156);g.drawHorizontalLine(218,404,536);}
-    panel({14,336,532,23},juce::Colour(0xff1b1915),juce::Colour(0xff131210));text(shownMultiband?"200 Hz / 4 kHz":"BASS PRESERVE",{141,337,190,20},10,muted,juce::Justification::centred);text("v1.2.0",{492,337,45,20},10,muted,juce::Justification::centredRight);
-    if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff1b1915),juce::Colour(0xff131210));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff2f2b23));g.drawHorizontalLine(401,26,534);}
+    panel({14,336,532,23},palette.panelHi.withAlpha(.83f),palette.panel.withAlpha(.83f));text(shownMultiband?"200 Hz / 4 kHz":"BASS PRESERVE",{141,337,190,20},10,muted,juce::Justification::centred);text("v1.2.0",{492,337,45,20},10,muted,juce::Justification::centredRight);
+    if(advancedButton.getToggleState()){panel({14,370,532,126},palette.panelHi.withAlpha(.64f),palette.panel.withAlpha(.72f));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff2f2b23));g.drawHorizontalLine(401,26,534);}
 }
 void CrispAudioProcessorEditor::resized()
 {
