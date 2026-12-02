@@ -29,12 +29,12 @@ public:
                            bool shouldDrawButtonAsDown) override;
 
     // Colour palette
-    static constexpr auto kBackground = 0xff0b0a09;  // near-black navy
+    static constexpr auto kBackground = 0xff091008;  // Skell Studio coloured dark
     static constexpr auto kKnobBody   = 0xff222729;  // dark surface
     static constexpr auto kKnobRim    = 0xff454b4d;  // subtle rim
-    static constexpr auto kArcActive  = 0xffb6f56a;  // soft sky-blue
-    static constexpr auto kArcTrack   = 0xff2f2b23;  // dim track
-    static constexpr auto kText       = 0xffe9e1cc;  // light lavender
+    static constexpr auto kArcActive  = 0xffa3ff39;  // Skell Studio MAIN
+    static constexpr auto kArcTrack   = 0xff343d34;  // dim track
+    static constexpr auto kText       = 0xfff1f5f0;  // Skell Studio text
     static constexpr auto kDot        = 0xffffffff;  // pure white indicator
 };
 
@@ -61,7 +61,7 @@ private:
     float wispPhase = 0.f;
     bool animateWisp = true;
     skellcore::ui::HardwareIconButton settingsButton { "Settings", skellcore::ui::HardwareGlyph::Settings,
-        juce::Colour(CrispLookAndFeel::kArcActive), juce::Colour(0xff1b1915), juce::Colour(0xff0b0a09) };
+        juce::Colour(CrispLookAndFeel::kArcActive), juce::Colour(0xff101410), juce::Colour(0xff091008) };
     bool shownMultiband = false;
     float meter = 0.f;
     // Shared knob setup helper

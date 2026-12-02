@@ -15,13 +15,13 @@ CrispLookAndFeel::CrispLookAndFeel()
     setColour (juce::Label::textColourId,                 juce::Colour (kText));
     setColour (juce::ResizableWindow::backgroundColourId, juce::Colour (kBackground));
     setColour (juce::ComboBox::backgroundColourId, juce::Colour (0xff171d18));
-    setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff344039));
-    setColour (juce::ComboBox::textColourId, juce::Colour (0xffe9e1cc));
+    setColour (juce::ComboBox::outlineColourId, juce::Colour (0xff343d34));
+    setColour (juce::ComboBox::textColourId, juce::Colour (0xfff1f5f0));
     setColour (juce::ComboBox::arrowColourId, juce::Colour (kArcActive));
     setColour (juce::PopupMenu::backgroundColourId, juce::Colour (0xff171d18));
-    setColour (juce::PopupMenu::textColourId, juce::Colour (0xffe9e1cc));
+    setColour (juce::PopupMenu::textColourId, juce::Colour (0xfff1f5f0));
     setColour (juce::PopupMenu::highlightedBackgroundColourId, juce::Colour (0xff3a4a22));
-    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xffe9e1cc));
+    setColour (juce::PopupMenu::highlightedTextColourId, juce::Colour (0xfff1f5f0));
 }
 
 // -----------------------------------------------------------------------------
@@ -34,7 +34,7 @@ void CrispLookAndFeel::drawRotarySlider (juce::Graphics& g,
 {
     const int planetType = juce::jlimit(0,4,int(slider.getProperties().getWithDefault("cosmicPlanet",0)));
     crispy::cosmic::drawPlanet(g,{float(x),float(y),float(width),float(height)},sliderPos,
-        rotaryStartAngle,rotaryEndAngle,planetType,juce::Colour(kArcActive),slider.isMouseOverOrDragging());
+        rotaryStartAngle,rotaryEndAngle,planetType,crispy::cosmic::roleColour(planetType),slider.isMouseOverOrDragging());
 }
 
 // -----------------------------------------------------------------------------
@@ -53,7 +53,7 @@ juce::Font CrispLookAndFeel::getLabelFont (juce::Label& label)
 }
 juce::Font CrispLookAndFeel::getComboBoxFont (juce::ComboBox&)
 {
-    return juce::Font (juce::FontOptions (12.5f, juce::Font::bold));
+    return juce::Font (juce::FontOptions (12.5f,juce::Font::bold));
 }
 
 void CrispLookAndFeel::positionComboBoxText(juce::ComboBox& box, juce::Label& label)
@@ -72,15 +72,15 @@ void CrispLookAndFeel::drawToggleButton (juce::Graphics& g,
     auto bounds  = button.getLocalBounds().toFloat().reduced (1.0f);
     const bool isOn    = button.getToggleState();
 
-    const auto edge = isOn ? juce::Colour(0xffb6f56a) : juce::Colour(0xff344039);
-    g.setGradientFill(juce::ColourGradient(juce::Colour(highlighted ? 0xff242e25 : 0xff171d18), 0, bounds.getY(), juce::Colour(0xff101611), 0, bounds.getBottom(), false));
+    const auto edge = isOn ? juce::Colour(0xff678b40) : juce::Colour(0xff343d34);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(highlighted ? 0xff242e25 : 0xff171d18), 0, bounds.getY(), juce::Colour(0xff101410), 0, bounds.getBottom(), false));
     g.fillRoundedRectangle(bounds, 4.f);
     g.setColour(edge); g.drawRoundedRectangle(bounds.reduced(.5f), 4.f, 1.f);
     auto lamp=bounds.removeFromLeft(19.f).withSizeKeepingCentre(6.f,6.f);
     g.setColour(juce::Colour(0xff080b0c));g.fillEllipse(lamp.expanded(1.f));
     g.setColour(isOn ? juce::Colour(kArcActive) : juce::Colour(0xff5c6b60));g.fillEllipse(lamp);
     g.setFont(juce::Font(juce::FontOptions(11.f,juce::Font::bold)));
-    g.setColour(isOn ? juce::Colour(0xffb6f56a) : juce::Colour(0xffe9e1cc));
+    g.setColour(isOn ? juce::Colour(0xffd3ff83) : juce::Colour(0xfff1f5f0));
     g.drawText(button.getButtonText(),bounds.toNearestInt().reduced(2,0),juce::Justification::centredLeft,false);
 }
 
@@ -165,7 +165,7 @@ CrispAudioProcessorEditor::CrispAudioProcessorEditor (CrispAudioProcessor& p)
     presetMenu.addItem ("Aggressive", 3);
     presetMenu.setTextWhenNothingSelected ("Custom");
     presetMenu.setText("Custom",juce::dontSendNotification);
-    presetMenu.setColour(juce::ComboBox::textColourId,juce::Colour(0xffe9e1cc));
+    presetMenu.setColour(juce::ComboBox::textColourId,juce::Colour(0xfff1f5f0));
     presetMenu.setTooltip ("Choose a saturation character");
     presetMenu.addListener (this);
 
@@ -175,7 +175,7 @@ CrispAudioProcessorEditor::CrispAudioProcessorEditor (CrispAudioProcessor& p)
         juce::PopupMenu menu;
         menu.setLookAndFeel(&laf);
         menu.addSectionHeader("CRISPY DISPLAY");
-        menu.addItem(1, "Animate wisp", true, animateWisp);
+        menu.addItem(1, "Animate apparition", true, animateWisp);
         auto safe = juce::Component::SafePointer<CrispAudioProcessorEditor>(this);
         menu.showMenuAsync(juce::PopupMenu::Options().withTargetComponent(&settingsButton), [safe](int id) {
             if (safe != nullptr && id == 1) { safe->animateWisp = !safe->animateWisp; safe->repaint(); }
@@ -325,7 +325,7 @@ void CrispAudioProcessorEditor::timerCallback()
 static juce::Image makeIntegratedGalaxy()
 {
     constexpr int width=560, height=510;
-    const auto base=skellcore::ui::skullPalette(skellcore::ui::SkullSkin::Ossuary).background;
+    const auto base=juce::Colour(0xff091008);
     juce::Image im(juce::Image::RGB,width,height,true);
     juce::Graphics g(im);g.fillAll(base);
     const auto galaxy=crispy::cosmic::galaxy();
@@ -341,21 +341,26 @@ static juce::Image makeIntegratedGalaxy()
 void CrispAudioProcessorEditor::paint(juce::Graphics& g)
 {
     if(!artwork.isValid()){static const auto sharedGalaxy=makeIntegratedGalaxy();artwork=sharedGalaxy;}
-    const auto palette=skellcore::ui::skullPalette(skellcore::ui::SkullSkin::Ossuary);
-    const auto muted=juce::Colour(0xffb9c4ae), bone=palette.bone, accent=palette.accent;
+    auto palette=skellcore::ui::skullPalette(skellcore::ui::SkullSkin::Ossuary);
+    palette.background=juce::Colour(0xff091008);palette.line=juce::Colour(0xff343d34);palette.boneFaint=juce::Colour(0xff465248);
+    const auto muted=juce::Colour(0xffb9c4b7), bone=juce::Colour(0xfff1f5f0), accent=juce::Colour(0xffa3ff39);
     auto text=[&](const juce::String& t,juce::Rectangle<int> r,float size,juce::Colour c,juce::Justification j=juce::Justification::centredLeft,bool bold=false){g.setFont(juce::Font(juce::FontOptions(size,bold?juce::Font::bold:juce::Font::plain)));g.setColour(c);g.drawText(t,r,j,true);};
     auto panel=[&](juce::Rectangle<float> r,juce::Colour top,juce::Colour bottom){g.setGradientFill(juce::ColourGradient(top,r.getX(),r.getY(),bottom,r.getX(),r.getBottom(),false));g.fillRoundedRectangle(r,4.f);g.setColour(juce::Colour(0xff425047));g.drawRoundedRectangle(r.reduced(.5f),4.f,.85f);g.setColour(bone.withAlpha(.065f));g.drawHorizontalLine(juce::roundToInt(r.getY()+1.f),r.getX()+5.f,r.getRight()-5.f);};
     g.fillAll(palette.background);
     g.drawImageAt(artwork,0,0);
+    // Studio-like low-glare toolbar, independent from the animated scene.
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff192219),0.f,0.f,juce::Colour(0xff0b100c),0.f,48.f,false));g.fillRect(0,0,560,48);
+    g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(47,14.f,546.f);
     {juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(14,11,27,29);skellcore::ui::drawSkullKeyMark(g,14.f,11.f,bone,palette.background);}
     const auto titleFont=juce::Font(juce::FontOptions(22.f,juce::Font::bold)).withExtraKerningFactor(.045f);
     juce::GlyphArrangement glyphs;glyphs.addLineOfText(titleFont,"SKELLCRISPY",50.f,31.f);
     g.setColour(bone);for(int i=0;i<5;++i)glyphs.getGlyph(i).draw(g);
     g.setColour(accent);for(int i=5;i<glyphs.getNumGlyphs();++i)glyphs.getGlyph(i).draw(g);
-    text("HARMONIC SATURATION",{51,35,240,11},10,muted);
+    text("HARMONIC SATURATION",{51,35,225,11},9,muted);
+    text("PRESET",{280,12,48,25},10,muted,juce::Justification::centredRight,true);
     const float level=juce::jlimit(0.f,1.f,meter);
     constexpr int n=48;const float slot=532.f/float(n);const int lit=juce::jlimit(0,n,juce::roundToInt(level*float(n)));
-    for(int i=0;i<n;++i){const bool on=i<lit;const float h=on?3.4f:2.f;g.setColour(on?accent.withAlpha(.55f+.45f*float(i)/float(n)):palette.boneFaint.withAlpha(.9f));g.fillRoundedRectangle(14.f+slot*float(i),57.f-h*.5f,slot-2.2f,h,1.f);}
+    for(int i=0;i<n;++i){const bool on=i<lit;const float h=on?3.4f:2.f;g.setColour(on?accent.interpolatedWith(juce::Colour(0xffd3ff83),float(i)/float(n)).withAlpha(.55f+.45f*float(i)/float(n)):palette.boneFaint.withAlpha(.9f));g.fillRoundedRectangle(14.f+slot*float(i),57.f-h*.5f,slot-2.2f,h,1.f);}
     // No artwork frame or interior card: the figure inhabits the same space
     // as the knobs. The cached field stays still while the apparition moves.
     {juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(0,65,560,268);
@@ -374,17 +379,24 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
             g.setGradientFill(thread);g.strokePath(trail,juce::PathStrokeType(.8f));}
         crispy::drawSkeleton(g,{164,72,232,260},wispPhase,level);
     }
-    text(shownMultiband?"LOW / MID":"SATURATION",{20,93,142,18},10,muted,juce::Justification::centred,true);text(shownMultiband?"HIGH / MIX":"OUTPUT MIX",{398,93,142,18},10,muted,juce::Justification::centred,true);
-    // Delicate instrument engraving; it recedes behind the stars rather than framing the artwork.
-    g.setColour(muted.withAlpha(.23f));g.drawHorizontalLine(112,57,125);g.drawHorizontalLine(112,435,503);
+    text(shownMultiband?"LOW / MID":"SATURATION",{20,91,142,18},10,muted,juce::Justification::centred,true);
+    text(shownMultiband?"HIGH / MIX":"OUTPUT MIX",{398,91,142,18},10,muted,juce::Justification::centred,true);
+    g.setColour(muted.withAlpha(.20f));g.drawHorizontalLine(110,57,125);g.drawHorizontalLine(110,435,503);
     if(shownMultiband){g.setColour(palette.boneFaint.withAlpha(.28f));g.drawHorizontalLine(218,24,156);g.drawHorizontalLine(218,404,536);}
     panel({14,336,532,23},juce::Colour(0xff1c251d).withAlpha(.90f),juce::Colour(0xff101611).withAlpha(.90f));text(shownMultiband?"200 Hz / 4 kHz":"BASS PRESERVE",{141,337,190,20},10,muted,juce::Justification::centred);text("v1.2.0",{492,337,45,20},9,muted,juce::Justification::centredRight);
-    if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff1c251d).withAlpha(.62f),juce::Colour(0xff101611).withAlpha(.72f));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff344039));g.drawHorizontalLine(401,26,534);}
+    if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff1c251d).withAlpha(.62f),juce::Colour(0xff101611).withAlpha(.72f));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(401,26,534);}
 }
 void CrispAudioProcessorEditor::resized()
 {
-    intensityKnob.getProperties().set("cosmicPlanet",0);mixKnob.getProperties().set("cosmicPlanet",1);lowKnob.getProperties().set("cosmicPlanet",2);midKnob.getProperties().set("cosmicPlanet",0);highKnob.getProperties().set("cosmicPlanet",3);
-    driveKnob.getProperties().set("cosmicPlanet",2);threshKnob.getProperties().set("cosmicPlanet",4);ratioKnob.getProperties().set("cosmicPlanet",1);kneeKnob.getProperties().set("cosmicPlanet",3);makeupKnob.getProperties().set("cosmicPlanet",0);
+    auto role=[](juce::Slider& knob,juce::Label& label,int type){
+        knob.getProperties().set("cosmicPlanet",type);
+        const auto c=crispy::cosmic::roleColour(type);
+        knob.setColour(juce::Slider::textBoxTextColourId,c);
+        label.setColour(juce::Label::textColourId,c.withMultipliedSaturation(.78f));
+    };
+    role(intensityKnob,intensityLabel,0);role(mixKnob,mixLabel,1);
+    role(lowKnob,lowLabel,2);role(midKnob,midLabel,0);role(highKnob,highLabel,3);
+    role(driveKnob,driveLabel,2);role(threshKnob,threshLabel,4);role(ratioKnob,ratioLabel,3);role(kneeKnob,kneeLabel,4);role(makeupKnob,makeupLabel,1);
     presetMenu.setBounds(336,11,158,28);settingsButton.setBounds(507,9,37,32);multibandButton.setBounds(344,338,135,19);advancedButton.setBounds(19,338,112,19);
     auto place=[](juce::Slider& s,juce::Label& l,int x,int y,int w,int h){s.setBounds(x,y,w,h);l.setBounds(x,y+h,w,16);};
     if(multibandButton.getToggleState()){place(lowKnob,lowLabel,34,116,112,83);place(midKnob,midLabel,34,222,112,83);place(highKnob,highLabel,414,116,112,83);place(mixKnob,mixLabel,414,222,112,83);}

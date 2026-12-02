@@ -37,13 +37,15 @@ inline juce::Image galaxy() {
         float hue=fbm(u*2.5f+56.f,v*2.5f+11.f);
         float glow=(disk*dust+core)*vertical;
         float emission=std::pow(juce::jmax(0.f,m-.52f),2.f)*std::exp(-r*.9f);
-        // Deep petrol, malachite and warm pearl; one coherent colour family.
         const float filament=std::pow(juce::jmax(0.f,m-.34f),2.4f)*disk;
         const float lane=juce::jlimit(.28f,1.f,.38f+1.3f*noise(u*19.f+8.f*n,v*19.f-6.f*n));
         const float c=vertical*cloud*lane;
-        pixels.setPixelColour(x,y,rgb(.009f+c*(.12f+.20f*hue)+glow*.60f+haze*.14f+emission*.48f+filament*.40f,
-            .015f+c*(.33f+.16f*hue)+glow*.83f+haze*.29f+emission*.68f+filament*.57f,
-            .019f+c*(.35f-.10f*hue)+glow*.76f+haze*.28f+emission*.46f+filament*.41f));
+        // Curling dust lanes and emission knots give the nebula a more volumetric appearance.
+        const float curl=fbm(u*10.f+5.f*m,v*10.f-5.f*n);
+        const float ridge=std::pow(1.f-std::abs(2.f*curl-1.f),6.f)*cloud;
+        pixels.setPixelColour(x,y,rgb(.008f+c*(.10f+.17f*hue)+glow*.55f+haze*.12f+emission*.42f+filament*.38f+ridge*.06f,
+            .013f+c*(.30f+.15f*hue)+glow*.86f+haze*.30f+emission*.69f+filament*.57f+ridge*.23f,
+            .018f+c*(.33f-.10f*hue)+glow*.78f+haze*.28f+emission*.49f+filament*.41f+ridge*.21f));
     }}
     juce::Graphics g(im);juce::Random rng(711339);
     for(int i=0;i<1100;++i){float x=rng.nextFloat()*w,y=rng.nextFloat()*h;float d=.55f+std::pow(rng.nextFloat(),5.f)*2.4f;
@@ -56,12 +58,13 @@ inline juce::Image galaxy() {
 }
 inline juce::Image planet(int type) {
     constexpr int d=216;juce::Image im(juce::Image::ARGB,d,d,true);
-    const std::array<juce::Colour,5> dark{juce::Colour(0xff163b33),juce::Colour(0xff29413c),juce::Colour(0xff314132),juce::Colour(0xff23443e),juce::Colour(0xff42493a)};
-    const std::array<juce::Colour,5> light{juce::Colour(0xffc1d0a9),juce::Colour(0xffcdd9c3),juce::Colour(0xffc8c39d),juce::Colour(0xff92c4b0),juce::Colour(0xffd7d1b2)};
+    const std::array<juce::Colour,5> dark{juce::Colour(0xff163b26),juce::Colour(0xff394540),juce::Colour(0xff3f3929),juce::Colour(0xff1d4246),juce::Colour(0xff414b35)};
+    const std::array<juce::Colour,5> light{juce::Colour(0xffc6df93),juce::Colour(0xffdce5db),juce::Colour(0xffdcc28d),juce::Colour(0xff9ad9d5),juce::Colour(0xffced3a9)};
     juce::Image::BitmapData pixels(im,juce::Image::BitmapData::writeOnly);
     for(int y=0;y<d;++y)for(int x=0;x<d;++x){
         float u=(float(x)+.5f-d*.5f)/(d*.49f),v=(float(y)+.5f-d*.5f)/(d*.49f),r2=u*u+v*v;
-        if(r2>=1.f)continue;float z=std::sqrt(1.f-r2);
+        if(r2>=1.f)continue;
+        float z=std::sqrt(1.f-r2);
         float longitude=std::atan2(u,z),latitude=std::asin(v);
         float tx=longitude*3.7f+float(type)*11.f,ty=latitude*3.7f;
         float n=fbm(tx,ty),warp=fbm(tx*.8f+12.f,ty*.8f-9.f);
@@ -72,12 +75,16 @@ inline juce::Image planet(int type) {
         float sun=juce::jmax(0.f,-.55f*u-.48f*v+.68f*z);
         float shade=.10f+.90f*std::pow(sun,.70f),rim=std::pow(1.f-z,2.8f)*(.22f+.78f*sun);
         auto c=dark[size_t(type)].interpolatedWith(light[size_t(type)],detail);
-        const float spec=std::pow(juce::jmax(0.f,-.36f*u-.31f*v+.88f*z),24.f)*.21f;
+        const float spec=std::pow(juce::jmax(0.f,-.36f*u-.31f*v+.88f*z),24.f)*.16f;
         const float relief=.87f+.20f*noise(tx*16.f,ty*16.f)+.12f*(fbm(tx+0.08f,ty)-fbm(tx-0.08f,ty));
         c=rgb(c.getFloatRed()*shade*relief+.22f*rim+spec,c.getFloatGreen()*shade*relief+.34f*rim+spec*.95f,c.getFloatBlue()*shade*relief+.28f*rim+spec*.78f);
         pixels.setPixelColour(x,y,c.withAlpha(juce::jlimit(0.f,1.f,(1.f-std::sqrt(r2))*float(d)*.49f)));
     }
     return im;
+}
+inline juce::Colour roleColour(int type) noexcept {
+    constexpr std::array<juce::uint32,5> roles {0xffa3ff39,0xffe0e8dc,0xffdfc48c,0xff8bd5d2,0xffbbc89a};
+    return juce::Colour(roles[size_t(juce::jlimit(0,4,type))]);
 }
 inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,float start,float end,int type,juce::Colour accent,bool hover) {
     // Five immutable textures are shared by all controls in this process, not regenerated per paint.
@@ -93,13 +100,12 @@ inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,fl
                 float x=rx*factor*std::cos(a),y=ry*factor*std::sin(a);
                 auto p=juce::Point<float>(c.x+x*std::cos(tilt)-y*std::sin(tilt),c.y+x*std::sin(tilt)+y*std::cos(tilt));
                 if(j==0)band.startNewSubPath(p);else band.lineTo(p);}
-            g.setColour(juce::Colour(type==1?0xffcad7ba:0xffd2c8a4).withAlpha((foreground?.50f:.25f)*(i%2==0?1.f:.33f)));
+            g.setColour(juce::Colour(type==1?0xffc9d8cc:0xffd2c8a4).withAlpha((foreground?.50f:.25f)*(i%2==0?1.f:.33f)));
             g.strokePath(band,juce::PathStrokeType(juce::jmax(.4f,size*.009f)));}
     };
     juce::ColourGradient halo(accent.withAlpha(hover?.14f:.065f),c.x,c.y,accent.withAlpha(0.f),c.x+size*.50f,c.y,true);g.setGradientFill(halo);g.fillEllipse(b);
     g.setColour(juce::Colour(0xff06080e).withAlpha(.84f));g.fillEllipse(sphere.expanded(size*.018f).translated(0,size*.025f));
     rings(false);g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);g.drawImage(worlds[size_t(type)],sphere);rings(true);
-    // A restrained lit crescent, rather than a uniform neon outline, supplies atmospheric depth.
     juce::Path atmosphere;atmosphere.addCentredArc(c.x,c.y,r,r,0.f,-1.75f,.95f,true);
     g.setColour(juce::Colour(0xffcbdcc3).withAlpha(.36f));g.strokePath(atmosphere,juce::PathStrokeType(juce::jmax(.6f,size*.010f)));
     g.setColour(juce::Colour(0xff7cae95).withAlpha(.17f));g.drawEllipse(sphere.expanded(.6f),.75f);

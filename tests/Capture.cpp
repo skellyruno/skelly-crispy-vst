@@ -1,6 +1,9 @@
 #include "PluginProcessor.h"
 #include "PluginEditor.h"
 #include <iostream>
+#include <chrono>
+#include "CelestialSkull.h"
+#include "CosmicSurface.h"
 #if CRISPY_QUICK4
 #include <quick4/AudioAB.h>
 #endif
@@ -23,6 +26,23 @@ int main(int argc,char** argv)
     auto* mb=processor.apvts.getParameter("multiband");
     juce::AudioBuffer<float> signal(2,512);juce::MidiBuffer midi;
     bool ok=true;
+    // The sculpture must be an actual transparent, non-flat 3D view. Compare
+    // two camera poses, and verify role accents use the exact Studio color.
+    const auto front=crispy::skull3d::render(0.f), angled=crispy::skull3d::render(.60f);
+    int solidPixels=0, changedPixels=0, minLight=255,maxLight=0;
+    for(int y=0;y<front.getHeight();++y)for(int x=0;x<front.getWidth();++x){
+        auto a=front.getPixelAt(x,y),b=angled.getPixelAt(x,y);
+        if(a.getAlpha()>0){++solidPixels;minLight=std::min(minLight,int(a.getGreen()));maxLight=std::max(maxLight,int(a.getGreen()));}
+        if(a!=b)++changedPixels;
+    }
+    const bool sculptureOk=solidPixels>2000 && solidPixels<front.getWidth()*front.getHeight()*9/10
+        && changedPixels>1000 && maxLight-minLight>65 && front.getPixelAt(0,0).getAlpha()==0;
+    const bool paletteOk=crispy::cosmic::roleColour(0).getARGB()==0xffa3ff39u
+        && crispy::cosmic::roleColour(1)!=crispy::cosmic::roleColour(2)
+        && crispy::cosmic::roleColour(2)!=crispy::cosmic::roleColour(3);
+    std::cout<<"Sculpture projection and depth "<<(sculptureOk?"PASS":"FAIL")<<" solid="<<solidPixels<<" changed="<<changedPixels<<" light range="<<maxLight-minLight<<"\n";
+    std::cout<<"Studio role colors "<<(paletteOk?"PASS":"FAIL")<<"\n";
+    ok &= sculptureOk && paletteOk;
     // A right-channel-only transient must reach the header; reading consumes it.
     signal.clear();for(int i=0;i<512;++i)signal.setSample(1,i,.2f*std::sin(float(i)*.13f));
     processor.processBlock(signal,midi);
@@ -81,6 +101,18 @@ int main(int argc,char** argv)
     for(int i=0;i<editor->getNumChildComponents();++i)if(auto* b=dynamic_cast<juce::ToggleButton*>(editor->getChildComponent(i)))if(b->getButtonText()=="ADVANCED"){b->setToggleState(true,juce::sendNotificationSync);break;}
     ok &=capture("advanced.png");mb->setValueNotifyingHost(0.f);ok &=capture("advanced-single.png");
 #endif
+    // A warm real-editor snapshot benchmark; UI paint timing is distinct
+    // from DSP callback timing and from native host compositor latency.
+    std::array<double,72> paintMs{};
+    for(auto& ms:paintMs){
+        const auto start=std::chrono::steady_clock::now();
+        auto frame=editor->createComponentSnapshot(editor->getLocalBounds(),true,1.f);
+        ms=std::chrono::duration<double,std::milli>(std::chrono::steady_clock::now()-start).count();
+        if(!frame.isValid())ok=false;
+        juce::MessageManager::getInstance()->runDispatchLoopUntil(8);
+    }
+    std::sort(paintMs.begin(),paintMs.end());
+    std::cout<<"Real editor snapshot p50="<<paintMs[36]<<" ms p95="<<paintMs[68]<<" ms max="<<paintMs.back()<<" ms\n";
     editor.reset();
     std::cout<<(ok?"capture PASS":"capture FAIL")<<std::endl;
 #if CRISPY_QUICK4
