@@ -120,7 +120,11 @@ void CrispAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::Mi
     if(buffer.getNumChannels()==0 || buffer.getNumSamples()==0) return;
     engine.set(readControls());
     engine.process(buffer.getWritePointer(0),buffer.getNumChannels()>1?buffer.getWritePointer(1):nullptr,buffer.getNumSamples());
-    outputPeak.store(buffer.getMagnitude(0,buffer.getNumSamples()),std::memory_order_relaxed);
+    const auto peak=buffer.getMagnitude(0,buffer.getNumSamples());
+    const auto stereoPeak=buffer.getNumChannels()>1?juce::jmax(peak,buffer.getMagnitude(1,buffer.getNumSamples())):peak;
+    auto previous=outputPeak.load(std::memory_order_relaxed);
+    for(int attempt=0;attempt<3 && stereoPeak>previous;++attempt)
+        if(outputPeak.compare_exchange_weak(previous,stereoPeak,std::memory_order_relaxed)) break;
 }
 
 // =============================================================================

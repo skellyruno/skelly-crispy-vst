@@ -23,6 +23,11 @@ int main(int argc,char** argv)
     auto* mb=processor.apvts.getParameter("multiband");
     juce::AudioBuffer<float> signal(2,512);juce::MidiBuffer midi;
     bool ok=true;
+    // A right-channel-only transient must reach the header; reading consumes it.
+    signal.clear();for(int i=0;i<512;++i)signal.setSample(1,i,.2f*std::sin(float(i)*.13f));
+    processor.processBlock(signal,midi);
+    const auto transient=processor.consumeOutputPeak();const bool meterOk=transient>0.f && processor.consumeOutputPeak()==0.f;
+    ok &= meterOk;std::cout<<"Stereo peak and consume "<<(meterOk?"PASS":"FAIL")<<"\n";
 #if CRISPY_QUICK4
     // Exercise actual ComboBox notification path, not a manually synthesized state.
     for(int i=0;i<editor->getNumChildComponents();++i)if(auto* combo=dynamic_cast<juce::ComboBox*>(editor->getChildComponent(i))){
@@ -52,7 +57,10 @@ int main(int argc,char** argv)
         mb->setValueNotifyingHost(scene.mode?1.f:0.f);
         if(advanced)advanced->setToggleState(scene.browser,juce::sendNotificationSync);
         if(scene.id=="active") {for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i)signal.setSample(ch,i,.22f*std::sin(float(i)*.13f));processor.processBlock(signal,midi);}
-        for(int i=0;i<30;++i)juce::MessageManager::getInstance()->runDispatchLoopUntil(15);
+        for(int i=0;i<30;++i){
+            if(scene.id=="active"){for(int ch=0;ch<2;++ch)for(int j=0;j<512;++j)signal.setSample(ch,j,.22f*std::sin(float(j)*.13f));processor.processBlock(signal,midi);}
+            juce::MessageManager::getInstance()->runDispatchLoopUntil(15);
+        }
     };
     options.inspect=[&](){juce::StringArray issues;for(int i=0;i<editor->getNumChildComponents();++i){auto* child=editor->getChildComponent(i);if(child->isVisible() && !editor->getLocalBounds().contains(child->getBounds()))issues.add("Visible control outside editor");}return issues;};
     auto report=sc::render(*editor,out.getChildFile("skellcore"),options);ok &= report.passed();

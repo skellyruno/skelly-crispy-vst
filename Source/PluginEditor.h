@@ -22,18 +22,19 @@ public:
     void drawLabel (juce::Graphics&, juce::Label&) override;
     juce::Font getLabelFont (juce::Label&) override;
     juce::Font getComboBoxFont (juce::ComboBox&) override;
+    void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
 
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&,
                            bool shouldDrawButtonAsHighlighted,
                            bool shouldDrawButtonAsDown) override;
 
     // Colour palette
-    static constexpr auto kBackground = 0xff101213;  // near-black navy
+    static constexpr auto kBackground = 0xff0b0a09;  // near-black navy
     static constexpr auto kKnobBody   = 0xff222729;  // dark surface
     static constexpr auto kKnobRim    = 0xff454b4d;  // subtle rim
-    static constexpr auto kArcActive  = 0xff78e6a4;  // soft sky-blue
-    static constexpr auto kArcTrack   = 0xff252535;  // dim track
-    static constexpr auto kText       = 0xffe0e4df;  // light lavender
+    static constexpr auto kArcActive  = 0xffb6f56a;  // soft sky-blue
+    static constexpr auto kArcTrack   = 0xff2f2b23;  // dim track
+    static constexpr auto kText       = 0xffe9e1cc;  // light lavender
     static constexpr auto kDot        = 0xffffffff;  // pure white indicator
 };
 
@@ -60,7 +61,7 @@ private:
     float wispPhase = 0.f;
     bool animateWisp = true;
     skellcore::ui::HardwareIconButton settingsButton { "Settings", skellcore::ui::HardwareGlyph::Settings,
-        juce::Colour(CrispLookAndFeel::kArcActive), juce::Colour(0xff272e2b), juce::Colour(0xff070b09) };
+        juce::Colour(CrispLookAndFeel::kArcActive), juce::Colour(0xff1b1915), juce::Colour(0xff0b0a09) };
     bool shownMultiband = false;
     float meter = 0.f;
     // Shared knob setup helper

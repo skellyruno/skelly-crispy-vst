@@ -45,6 +45,7 @@ public:
     juce::AudioProcessorValueTreeState apvts;
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     float getOutputPeak() const noexcept { return outputPeak.load(std::memory_order_relaxed); }
+    float consumeOutputPeak() noexcept { return outputPeak.exchange(0.f,std::memory_order_relaxed); }
 
 private:
     crispy::Engine engine;
