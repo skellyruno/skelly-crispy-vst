@@ -29,13 +29,13 @@ inline void drawSkeleton(juce::Graphics& g,juce::Rectangle<float> area,float pha
         add({s*14,37,0},{s*knee,65,kz},6.2f);add({s*knee,65,kz},{s*foot,fy,3},4.0f);add({s*(knee+3),66,kz+3},{s*(foot+3),fy,6},1.7f);add({s*foot,fy,3},{s*(foot+5),fy+4,-8},3.6f);for(int toe=0;toe<3;++toe)add({s*(foot+3+float(toe)*1.2f),fy+3,-6},{s*(foot+5+float(toe)*1.3f),fy+5,-12},1.2f);
     }
     group=0;add({0,-62,1},{0,-48,1},5.1f);add({0,-43,-13},{0,-12,-13},4.f);
-    const auto mist=juce::Colour(0xffa4d1b1);const auto rim=juce::Colour(0xffd8ead0);
-    for(int k=0;k<12;++k){juce::Path p;for(int j=0;j<=52;++j){float t=float(j)/52.f,a=t*7.5f+phase*2.f+float(k)*.52f,r=(22.f+float(k)*3.5f)*std::sin(3.14159f*t);auto q=project({r*std::cos(a),99.f-186.f*t,r*std::sin(a)});if(j==0)p.startNewSubPath(q);else p.lineTo(q);}const auto vapor=mist.interpolatedWith(juce::Colour(0xff90a3d8),float(k)/12.f);
+    const auto mist=juce::Colour(0xff9dc6b5);const auto rim=juce::Colour(0xffe5ead4);
+    for(int k=0;k<12;++k){juce::Path p;for(int j=0;j<=52;++j){float t=float(j)/52.f,a=t*7.5f+phase*2.f+float(k)*.52f,r=(22.f+float(k)*3.5f)*std::sin(3.14159f*t);auto q=project({r*std::cos(a),99.f-186.f*t,r*std::sin(a)});if(j==0)p.startNewSubPath(q);else p.lineTo(q);}const auto vapor=mist.interpolatedWith(juce::Colour(0xff6fae9e),float(k)/12.f);
         g.setColour(vapor.withAlpha(.021f+.014f*energy));g.strokePath(p,juce::PathStrokeType(14.f));
         g.setColour(vapor.withAlpha(.025f+.019f*energy));g.strokePath(p,juce::PathStrokeType(6.f));
         g.setColour(vapor.withAlpha(.043f+.043f*energy));g.strokePath(p,juce::PathStrokeType(.7f));}
     std::sort(bones.begin(),bones.begin()+count,[&](const Bone& a,const Bone& b){return depth(a.a)+depth(a.b)>depth(b.a)+depth(b.b);});
-    for(int i=0;i<count;++i){const auto& b=bones[size_t(i)];float a=float(b.group)*2.399963f+phase;V3 delta{std::cos(a)*scatter*110.f,std::sin(a)*scatter*90.f,std::sin(a)*scatter*55.f};auto p=project({b.a.x+delta.x,b.a.y+delta.y,b.a.z+delta.z}),q=project({b.b.x+delta.x,b.b.y+delta.y,b.b.z+delta.z});float w=b.width*280.f/(280.f+depth(b.a));const float opacity=.62f+.34f*assembled;juce::Path shaft;shaft.startNewSubPath(p);shaft.lineTo(q);
+    for(int i=0;i<count;++i){const auto& b=bones[size_t(i)];float a=float(b.group)*2.399963f+phase;V3 delta{std::cos(a)*scatter*110.f,std::sin(a)*scatter*90.f,std::sin(a)*scatter*55.f};auto p=project({b.a.x+delta.x,b.a.y+delta.y,b.a.z+delta.z}),q=project({b.b.x+delta.x,b.b.y+delta.y,b.b.z+delta.z});float w=b.width*280.f/(280.f+depth(b.a));const float opacity=.55f+.36f*assembled;juce::Path shaft;shaft.startNewSubPath(p);shaft.lineTo(q);
         const auto delta2=q-p;const float length=delta2.getDistanceFromOrigin();
         if(length<.01f)continue;
         const auto normal=juce::Point<float>(-delta2.y/length,delta2.x/length);
@@ -49,25 +49,25 @@ inline void drawSkeleton(juce::Graphics& g,juce::Rectangle<float> area,float pha
         g.setColour(mist.withAlpha(.034f));g.strokePath(shaft,juce::PathStrokeType(w+4.2f,juce::PathStrokeType::curved,juce::PathStrokeType::rounded));
         const auto lightSide=normal*((normal.x+normal.y*.7f)<0.f?1.f:-1.f);
         const auto near=mid+lightSide*endRadius,far=mid-lightSide*endRadius;
-        juce::ColourGradient shade(juce::Colour(0xffd9eedb).withAlpha(opacity),near.x,near.y,juce::Colour(0xff2b494a).withAlpha(opacity),far.x,far.y,false);
-        shade.addColour(.28,juce::Colour(0xffa2d0c1).withAlpha(opacity));shade.addColour(.72,juce::Colour(0xff587f7e).withAlpha(opacity));
+        juce::ColourGradient shade(juce::Colour(0xffe4e6ce).withAlpha(opacity),near.x,near.y,juce::Colour(0xff233f36).withAlpha(opacity),far.x,far.y,false);
+        shade.addColour(.28,juce::Colour(0xffb4d0b8).withAlpha(opacity));shade.addColour(.72,juce::Colour(0xff648879).withAlpha(opacity));
         g.setGradientFill(shade);g.fillPath(shape);
-        g.setColour(rim.withAlpha(.26f*opacity));g.strokePath(shape,juce::PathStrokeType(.36f));
+        g.setColour(rim.withAlpha(.17f*opacity));g.strokePath(shape,juce::PathStrokeType(.36f));
     }
     const auto head=project({0,-76,-1});const float hw=15.f-2.f*std::abs(std::sin(yaw)),hh=17.5f;float hx=head.x,hy=head.y;const float fade=.60f+.4f*assembled;
     g.setGradientFill(juce::ColourGradient(mist.withAlpha(.17f),hx,hy,mist.withAlpha(0.f),hx+32.f,hy,true));g.fillEllipse(hx-33,hy-33,66,66);
-    g.setGradientFill(juce::ColourGradient(rim.withAlpha(fade),hx-8,hy-11,juce::Colour(0xff365552).withAlpha(fade),hx+21,hy+18,true));juce::Path cranium;cranium.startNewSubPath(hx,hy-hh);cranium.cubicTo(hx-hw*1.3f,hy-hh,hx-hw*1.1f,hy+2,hx-hw*.85f,hy+7);cranium.quadraticTo(hx-hw*.95f,hy+11,hx-10,hy+10);cranium.lineTo(hx-9,hy+18);cranium.quadraticTo(hx,hy+23,hx+9,hy+18);cranium.lineTo(hx+10,hy+10);cranium.quadraticTo(hx+hw*.95f,hy+11,hx+hw*.85f,hy+7);cranium.cubicTo(hx+hw*1.1f,hy+2,hx+hw*1.3f,hy-hh,hx,hy-hh);cranium.closeSubPath();g.fillPath(cranium);
-    g.setColour(juce::Colour(0xffb7dbca).withAlpha(.24f));g.drawLine(hx-9,hy-10,hx-12,hy-3,1.1f);
+    g.setGradientFill(juce::ColourGradient(rim.withAlpha(fade),hx-8,hy-11,juce::Colour(0xff304b40).withAlpha(fade),hx+21,hy+18,true));juce::Path cranium;cranium.startNewSubPath(hx,hy-hh);cranium.cubicTo(hx-hw*1.3f,hy-hh,hx-hw*1.1f,hy+2,hx-hw*.85f,hy+7);cranium.quadraticTo(hx-hw*.95f,hy+11,hx-10,hy+10);cranium.lineTo(hx-9,hy+18);cranium.quadraticTo(hx,hy+23,hx+9,hy+18);cranium.lineTo(hx+10,hy+10);cranium.quadraticTo(hx+hw*.95f,hy+11,hx+hw*.85f,hy+7);cranium.cubicTo(hx+hw*1.1f,hy+2,hx+hw*1.3f,hy-hh,hx,hy-hh);cranium.closeSubPath();g.fillPath(cranium);
+    g.setColour(juce::Colour(0xffb7cdb8).withAlpha(.24f));g.drawLine(hx-9,hy-10,hx-12,hy-3,1.1f);
     const float turn=std::sin(yaw)*5.f;
     for(int side:{-1,1}){float sign=float(side),cx=hx+turn+sign*6.7f;const float ew=8.3f*(sign*std::sin(yaw)>.1f?.82f:1.f);
         juce::Path socket;socket.startNewSubPath(cx-ew*.57f,hy-4.f);socket.cubicTo(cx-ew*.6f,hy-8.f,cx+ew*.68f,hy-8.f,cx+ew*.62f,hy-2.f);socket.quadraticTo(cx+ew*.44f,hy+6.f,cx,hy+5.f);socket.quadraticTo(cx-ew*.6f,hy+4.f,cx-ew*.57f,hy-4.f);socket.closeSubPath();
-        g.setColour(juce::Colour(0xffa7c9ba).withAlpha(.83f));g.strokePath(socket,juce::PathStrokeType(1.6f));
-        juce::ColourGradient cavity(juce::Colour(0xff13252b),cx,hy-5,juce::Colour(0xff05090f),cx,hy+6,false);g.setGradientFill(cavity);g.fillPath(socket);
-        g.setColour(juce::Colour(0xff617f7a).withAlpha(.65f));g.drawLine(cx-sign*4.f,hy+7,cx+sign*5.f,hy+6,1.6f);
+        g.setColour(juce::Colour(0xffaebfac).withAlpha(.83f));g.strokePath(socket,juce::PathStrokeType(1.6f));
+        juce::ColourGradient cavity(juce::Colour(0xff152820),cx,hy-5,juce::Colour(0xff050d0b),cx,hy+6,false);g.setGradientFill(cavity);g.fillPath(socket);
+        g.setColour(juce::Colour(0xff648374).withAlpha(.65f));g.drawLine(cx-sign*4.f,hy+7,cx+sign*5.f,hy+6,1.6f);
     }
-    juce::Path nose;nose.startNewSubPath(hx+turn,hy+3);nose.quadraticTo(hx-4+turn,hy+10,hx-2+turn,hy+11);nose.lineTo(hx+2+turn,hy+11);nose.quadraticTo(hx+4+turn,hy+10,hx+turn,hy+3);nose.closeSubPath();g.setColour(juce::Colour(0xff13232a));g.fillPath(nose);
-    g.setColour(juce::Colour(0xff244045));g.fillRoundedRectangle(hx-8+turn,hy+14,16,4,1.4f);
-    for(int i=0;i<7;++i){float x=hx-7.3f+turn+float(i)*2.15f;g.setColour(juce::Colour(0xffd4e5d5).withAlpha(.85f));g.fillRoundedRectangle(x,hy+13.4f,1.65f,2.5f,.45f);g.setColour(juce::Colour(0xffa9c3b4));g.fillRoundedRectangle(x,hy+17.0f,1.65f,2.25f,.45f);}
+    juce::Path nose;nose.startNewSubPath(hx+turn,hy+3);nose.quadraticTo(hx-4+turn,hy+10,hx-2+turn,hy+11);nose.lineTo(hx+2+turn,hy+11);nose.quadraticTo(hx+4+turn,hy+10,hx+turn,hy+3);nose.closeSubPath();g.setColour(juce::Colour(0xff13241d));g.fillPath(nose);
+    g.setColour(juce::Colour(0xff263c33));g.fillRoundedRectangle(hx-8+turn,hy+14,16,4,1.4f);
+    for(int i=0;i<7;++i){float x=hx-7.3f+turn+float(i)*2.15f;g.setColour(juce::Colour(0xffe1e5cf).withAlpha(.85f));g.fillRoundedRectangle(x,hy+13.4f,1.65f,2.5f,.45f);g.setColour(juce::Colour(0xffb1c4ad));g.fillRoundedRectangle(x,hy+17.0f,1.65f,2.25f,.45f);}
     g.setColour(rim.withAlpha(.38f));g.strokePath(cranium,juce::PathStrokeType(.55f));
     for(int i=0;i<32;++i){float t=std::fmod(float(i)/32.f+phase*.159155f,1.f),a=float(i)*2.399963f+phase*2.f,r=31.f+24.f*std::sin(t*3.14159f);auto p=project({std::cos(a)*r,100.f-t*190.f,std::sin(a)*r});g.setColour(rim.withAlpha(.18f+.28f*energy));g.fillEllipse(p.x,p.y,1.2f,1.2f);}
 }
