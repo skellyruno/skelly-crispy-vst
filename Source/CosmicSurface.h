@@ -111,8 +111,9 @@ inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,fl
     g.setColour(juce::Colour(0xff7cae95).withAlpha(.17f));g.drawEllipse(sphere.expanded(.6f),.75f);
     // The orbital arc is the parameter readout; the planet itself remains tactile and legible.
     juce::Path track,active;track.addCentredArc(c.x,c.y,orbit,orbit,0,start,end,true);active.addCentredArc(c.x,c.y,orbit,orbit,0,start,start+(end-start)*value,true);
-    g.setColour(juce::Colour(0xff7c9988).withAlpha(.31f));g.strokePath(track,juce::PathStrokeType(1.15f));
-    g.setColour(accent.withAlpha(hover?.17f:.07f));g.strokePath(active,juce::PathStrokeType(3.6f));g.setColour(accent);g.strokePath(active,juce::PathStrokeType(1.35f));
+    g.setColour(juce::Colour(0xff7c9988).withAlpha(.35f));g.strokePath(track,juce::PathStrokeType(1.15f));
+    juce::Path echo;echo.addCentredArc(c.x,c.y,orbit+1.8f,orbit+1.8f,0,start,end,true);g.setColour(accent.withAlpha(.08f));g.strokePath(echo,juce::PathStrokeType(.65f));
+    g.setColour(accent.withAlpha(hover?.20f:.09f));g.strokePath(active,juce::PathStrokeType(3.6f));g.setColour(accent);g.strokePath(active,juce::PathStrokeType(1.35f));
     for(int i=0;i<=10;++i){float a=start+(end-start)*float(i)/10.f,s=std::sin(a),co=std::cos(a);g.setColour(accent.withAlpha(i%5==0?.54f:.23f));g.drawLine(c.x+s*(orbit+2),c.y-co*(orbit+2),c.x+s*(orbit+4.3f),c.y-co*(orbit+4.3f),.8f);}
     float a=start+(end-start)*value;auto p=juce::Point<float>(c.x+orbit*std::sin(a),c.y-orbit*std::cos(a));float moon=juce::jlimit(2.6f,5.2f,size*.047f);
     g.setColour(accent.withAlpha(.20f));g.fillEllipse(juce::Rectangle<float>(moon*2.7f,moon*2.7f).withCentre(p));g.setColour(juce::Colour(0xfff3edce));g.fillEllipse(juce::Rectangle<float>(moon,moon).withCentre(p));

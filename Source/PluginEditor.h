@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include "PluginProcessor.h"
+#include "SpectralSkeleton.h"
 #include "SkellCore/SkellHardwareUI.h"
 
 // =============================================================================
@@ -58,6 +59,7 @@ public:
 private:
     void timerCallback() override;
     juce::Image artwork;
+    crispy::anatomy::PoseCache skeletonPose;
     float wispPhase = 0.f;
     bool animateWisp = true;
     skellcore::ui::HardwareIconButton settingsButton { "Settings", skellcore::ui::HardwareGlyph::Settings,

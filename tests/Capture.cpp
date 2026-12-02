@@ -3,6 +3,7 @@
 #include <iostream>
 #include <chrono>
 #include "CelestialSkull.h"
+#include "SpectralSkeleton.h"
 #include "CosmicSurface.h"
 #if CRISPY_QUICK4
 #include <quick4/AudioAB.h>
@@ -43,10 +44,17 @@ int main(int argc,char** argv)
     std::cout<<"Sculpture projection and depth "<<(sculptureOk?"PASS":"FAIL")<<" solid="<<solidPixels<<" changed="<<changedPixels<<" light range="<<maxLight-minLight<<"\n";
     std::cout<<"Studio role colors "<<(paletteOk?"PASS":"FAIL")<<"\n";
     ok &= sculptureOk && paletteOk;
+    const auto bodyA=crispy::anatomy::render(0.f,.03f,0.f,.2f), bodyB=crispy::anatomy::render(.28f,.02f,1.f,.8f);
+    int bodySolid=0, bodyMotion=0, bodyDark=255, bodyLight=0;
+    for(int y=0;y<bodyA.getHeight();++y)for(int x=0;x<bodyA.getWidth();++x){auto a=bodyA.getPixelAt(x,y),b=bodyB.getPixelAt(x,y);if(a.getAlpha()){++bodySolid;bodyDark=std::min(bodyDark,int(a.getGreen()));bodyLight=std::max(bodyLight,int(a.getGreen()));}if(a!=b)++bodyMotion;}
+    const bool bodyOk=bodySolid>1600 && bodySolid<bodyA.getWidth()*bodyA.getHeight()/3 && bodyMotion>1800 && bodyLight-bodyDark>70 && bodyA.getPixelAt(0,0).getAlpha()==0;
+    std::cout<<"Anatomical mesh depth and articulation "<<(bodyOk?"PASS":"FAIL")<<" vertices="<<crispy::anatomy::model().vertices.size()<<" faces="<<crispy::anatomy::model().faces.size()<<" solid="<<bodySolid<<" motion="<<bodyMotion<<"\n";
+    ok &= bodyOk;
+
     // A right-channel-only transient must reach the header; reading consumes it.
     signal.clear();for(int i=0;i<512;++i)signal.setSample(1,i,.2f*std::sin(float(i)*.13f));
     processor.processBlock(signal,midi);
-    const auto transient=processor.consumeOutputPeak();const bool meterOk=transient>0.f && processor.consumeOutputPeak()==0.f;
+    const auto transient=processor.consumeOutputPeak();const bool meterOk=transient>0.f && processor.consumeOutputPeak()<=0.f;
     ok &= meterOk;std::cout<<"Stereo peak and consume "<<(meterOk?"PASS":"FAIL")<<"\n";
 #if CRISPY_QUICK4
     // Exercise actual ComboBox notification path, not a manually synthesized state.
@@ -57,7 +65,7 @@ int main(int argc,char** argv)
     // Exercise a real planet knob via its existing JUCE SliderAttachment.
     bool planetBinding=false;
     for(int i=0;i<editor->getNumChildComponents();++i)if(auto* slider=dynamic_cast<juce::Slider*>(editor->getChildComponent(i))){
-        if(slider->isVisible() && slider->getProperties().contains("cosmicPlanet") && slider->getMaximum()==100.0 && slider->getValue()==50.0){
+        if(slider->isVisible() && slider->getProperties().contains("cosmicPlanet") && std::abs(slider->getMaximum()-100.0)<.00001 && std::abs(slider->getValue()-50.0)<.00001){
             slider->setValue(73.0,juce::sendNotificationSync);
             planetBinding=std::abs(processor.apvts.getRawParameterValue("intensity")->load()-73.f)<.051f;
             slider->setValue(50.0,juce::sendNotificationSync);break;

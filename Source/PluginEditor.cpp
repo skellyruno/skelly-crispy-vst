@@ -349,15 +349,15 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
     g.fillAll(palette.background);
     g.drawImageAt(artwork,0,0);
     // Studio-like low-glare toolbar, independent from the animated scene.
-    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff192219),0.f,0.f,juce::Colour(0xff0b100c),0.f,48.f,false));g.fillRect(0,0,560,48);
-    g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(47,14.f,546.f);
+    g.setGradientFill(juce::ColourGradient(juce::Colour(0xff1b241b),0.f,0.f,juce::Colour(0xff0b100c),0.f,48.f,false));g.fillRect(0,0,560,48);
+    g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(47,14.f,546.f);g.setColour(bone.withAlpha(.045f));g.drawHorizontalLine(1,14.f,546.f);
     {juce::Graphics::ScopedSaveState saved(g);g.reduceClipRegion(14,11,27,29);skellcore::ui::drawSkullKeyMark(g,14.f,11.f,bone,palette.background);}
     const auto titleFont=juce::Font(juce::FontOptions(22.f,juce::Font::bold)).withExtraKerningFactor(.045f);
     juce::GlyphArrangement glyphs;glyphs.addLineOfText(titleFont,"SKELLCRISPY",50.f,31.f);
     g.setColour(bone);for(int i=0;i<5;++i)glyphs.getGlyph(i).draw(g);
     g.setColour(accent);for(int i=5;i<glyphs.getNumGlyphs();++i)glyphs.getGlyph(i).draw(g);
     text("HARMONIC SATURATION",{51,35,225,11},9,muted);
-    text("PRESET",{280,12,48,25},10,muted,juce::Justification::centredRight,true);
+    text("PRESET",{280,12,48,25},9.5f,muted.withAlpha(.85f),juce::Justification::centredRight,true);
     const float level=juce::jlimit(0.f,1.f,meter);
     constexpr int n=48;const float slot=532.f/float(n);const int lit=juce::jlimit(0,n,juce::roundToInt(level*float(n)));
     for(int i=0;i<n;++i){const bool on=i<lit;const float h=on?3.4f:2.f;g.setColour(on?accent.interpolatedWith(juce::Colour(0xffd3ff83),float(i)/float(n)).withAlpha(.55f+.45f*float(i)/float(n)):palette.boneFaint.withAlpha(.9f));g.fillRoundedRectangle(14.f+slot*float(i),57.f-h*.5f,slot-2.2f,h,1.f);}
@@ -377,13 +377,13 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
             juce::ColourGradient thread(mist.withAlpha(0.f),18.f,206.f,mist.withAlpha(0.f),542.f,206.f,false);
             thread.addColour(.47,mist.withAlpha(.045f+.018f*level));thread.addColour(.53,mist.withAlpha(.045f+.018f*level));
             g.setGradientFill(thread);g.strokePath(trail,juce::PathStrokeType(.8f));}
-        crispy::drawSkeleton(g,{164,72,232,260},wispPhase,level);
+        crispy::drawSkeleton(g,{164,72,232,260},wispPhase,level,skeletonPose);
     }
     text(shownMultiband?"LOW / MID":"SATURATION",{20,91,142,18},10,muted,juce::Justification::centred,true);
     text(shownMultiband?"HIGH / MIX":"OUTPUT MIX",{398,91,142,18},10,muted,juce::Justification::centred,true);
-    g.setColour(muted.withAlpha(.20f));g.drawHorizontalLine(110,57,125);g.drawHorizontalLine(110,435,503);
+    g.setColour(muted.withAlpha(.20f));g.drawHorizontalLine(110,68,114);g.drawHorizontalLine(110,446,492);
     if(shownMultiband){g.setColour(palette.boneFaint.withAlpha(.28f));g.drawHorizontalLine(218,24,156);g.drawHorizontalLine(218,404,536);}
-    panel({14,336,532,23},juce::Colour(0xff1c251d).withAlpha(.90f),juce::Colour(0xff101611).withAlpha(.90f));text(shownMultiband?"200 Hz / 4 kHz":"BASS PRESERVE",{141,337,190,20},10,muted,juce::Justification::centred);text("v1.2.0",{492,337,45,20},9,muted,juce::Justification::centredRight);
+    panel({14,336,532,23},juce::Colour(0xff1a231b).withAlpha(.90f),juce::Colour(0xff0d130e).withAlpha(.90f));if(shownMultiband)text("200 Hz / 4 kHz",{145,337,175,20},9,muted.withAlpha(.82f),juce::Justification::centred);text("v" + juce::String(JucePlugin_VersionString),{492,337,45,20},9,muted.withAlpha(.76f),juce::Justification::centredRight);
     if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff1c251d).withAlpha(.62f),juce::Colour(0xff101611).withAlpha(.72f));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(401,26,534);}
 }
 void CrispAudioProcessorEditor::resized()
@@ -397,7 +397,7 @@ void CrispAudioProcessorEditor::resized()
     role(intensityKnob,intensityLabel,0);role(mixKnob,mixLabel,1);
     role(lowKnob,lowLabel,2);role(midKnob,midLabel,0);role(highKnob,highLabel,3);
     role(driveKnob,driveLabel,2);role(threshKnob,threshLabel,4);role(ratioKnob,ratioLabel,3);role(kneeKnob,kneeLabel,4);role(makeupKnob,makeupLabel,1);
-    presetMenu.setBounds(336,11,158,28);settingsButton.setBounds(507,9,37,32);multibandButton.setBounds(344,338,135,19);advancedButton.setBounds(19,338,112,19);
+    presetMenu.setBounds(336,11,158,28);settingsButton.setBounds(507,9,37,32);multibandButton.setBounds(346,338,130,19);advancedButton.setBounds(19,338,120,19);
     auto place=[](juce::Slider& s,juce::Label& l,int x,int y,int w,int h){s.setBounds(x,y,w,h);l.setBounds(x,y+h,w,16);};
     if(multibandButton.getToggleState()){place(lowKnob,lowLabel,34,116,112,83);place(midKnob,midLabel,34,222,112,83);place(highKnob,highLabel,414,116,112,83);place(mixKnob,mixLabel,414,222,112,83);}
     else{place(intensityKnob,intensityLabel,14,128,154,154);place(mixKnob,mixLabel,392,128,154,154);}
