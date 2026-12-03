@@ -33,7 +33,7 @@ struct Engine {
     double levelDry=0.,levelWet=0.,levelGain=1.,levelTarget=1.,levelPole=0.,levelSmooth=0.;
     int levelClock=0,levelInterval=1;
     bool refineActive=false;
-    std::array<Split,2> purityLP1{},purityLP2{};
+    std::array<Split,2> purityLP1{},purityLP2{},purityLP3{};
     std::array<float,2> purityPower{};
     float purityCoef=0.f;
     std::array<Split,2> warmLow{},warmLow2{},warmDC{};
@@ -164,7 +164,7 @@ struct Engine {
     void resetWarm() noexcept {
         warmActive=false;warmLow={};warmLow2={};warmDC={};warmPeak={};warmPower={};warmGate={};
     }
-    void resetRefine() noexcept {levelDry=levelWet=0.f;levelGain=levelTarget=1.f;levelClock=0;refineActive=false;purityLP1={};purityLP2={};purityPower={};}
+    void resetRefine() noexcept {levelDry=levelWet=0.f;levelGain=levelTarget=1.f;levelClock=0;refineActive=false;purityLP1={};purityLP2={};purityLP3={};purityPower={};}
     float compensate(float dryPower,float wetPower,float amount) noexcept {
         // The linked estimator sees the mixed output before the user's makeup.
         // Slow energy integration avoids tracking waveform periods; silence holds
@@ -362,10 +362,11 @@ struct Engine {
                 float rich=1.f;
                 if(refine>0.f){
                     const float hp=dry[c]-purityLP1[c].low(dry[c],purityCoef);
-                    const float hh=hp-purityLP2[c].low(hp,purityCoef);
+                    const float hp2=hp-purityLP2[c].low(hp,purityCoef);
+                    const float hh=hp2-purityLP3[c].low(hp2,purityCoef);
                     auto& upper=purityPower[c];upper=hh*hh+(upper-hh*hh)*warmRmsPole;
-                    const float purity=std::clamp((.028f-upper/std::max(mean,1.e-8f))/.022f,0.f,1.f);
-                    rich+=refine*.55f*std::clamp((gate-.80f)*5.f,0.f,1.f)*purity;
+                    const float purity=std::clamp((.0025f-upper/std::max(mean,1.e-8f))/.002f,0.f,1.f);
+                    rich+=refine*.085f*std::clamp((gate-.80f)*5.f,0.f,1.f)*purity;
                 }
                 const float added=0.13f*contourScale*centered*warmth*transientMix*gate*rich;
                 delta[0][c]+=p[0]*added;delta[1][c]+=p[1]*added;
