@@ -29,6 +29,8 @@ struct Split {
 };
 struct Engine {
     std::array<Ramp,12> ramps{};
+    int silentSamples=0,silenceStart=1,silenceEnd=2;
+    float silenceSlope=1.f;
     Ramp harmonicRamp{},warmRamp{},refineRamp{};
     double levelDry=0.,levelWet=0.,levelGain=1.,levelTarget=1.,levelPole=0.,levelSmooth=0.;
     int levelClock=0,levelInterval=1;
@@ -62,6 +64,8 @@ struct Engine {
         sampleRate=std::isfinite(sampleRate)?std::clamp(sampleRate,8000.0,768000.0):48000.0;
         auto coef=[&](double hz){auto g=std::tan(3.141592653589793*std::min(hz,.45*sampleRate)/sampleRate); return float(g/(1+g));};
         auto pole=[&](double ms){return float(std::exp(-1.0/(sampleRate*ms*.001)));};
+        silentSamples=0;silenceStart=std::max(1,int(sampleRate*.012));silenceEnd=std::max(silenceStart+1,int(sampleRate*.024));
+        silenceSlope=1.f/float(silenceEnd-silenceStart);
         aLow=coef(200); aHigh=coef(4000); attack=pole(5); releaseFast=pole(55); releaseSlow=pole(150);
         fastFall=pole(12);slowRise=pole(22);slowFall=pole(90);fastPeak=slowPeak=0.f;contourCachedDrive=-1.f;
         harmonicRamp.reset(harmonicValue(c),int(sampleRate*.020));
@@ -188,6 +192,23 @@ struct Engine {
         fastPeak=peak>fastPeak?peak:peak+(fastPeak-peak)*fastFall;
         slowPeak=fastPeak+(slowPeak-fastPeak)*(fastPeak>slowPeak?slowRise:slowFall);
         return 1.f-.5f*std::clamp((fastPeak-slowPeak)/std::max(fastPeak,.02f),0.f,1.f);
+    }
+    // Only consecutive exact-zero input samples count. Quiet audio is never gated.
+    // Fade the short filter/DC tail, then discard signal history so knob edits
+    // cannot bring a stopped transport's old residual back. Keep gain ramps.
+    void silenceOutput(float dryL,float dryR,float& l,float* r) noexcept {
+        if(std::abs(dryL)>0.f || std::abs(dryR)>0.f){silentSamples=0;return;}
+        if(silentSamples<silenceEnd){
+            ++silentSamples;
+            if(silentSamples==silenceEnd){
+                splitLow={};splitHigh={};previous={};previousDigital={};previousAnalogRoot={};
+                previousDigitalValid=previousAnalogValid=false;
+                warmLow={};warmLow2={};warmDC={};warmPeak={};warmPower={};warmGate={};
+                purityLP1={};purityLP2={};purityLP3={};purityPower={};
+            }
+        }
+        if(silentSamples>=silenceEnd){l=0.f;if(r)*r=0.f;}
+        else if(silentSamples>silenceStart){const float fade=float(silenceEnd-silentSamples)*silenceSlope;l*=fade;if(r)*r*=fade;}
     }
     static float reduction(float db,float threshold,float ratio,float knee) noexcept {
         const float slope=1.f-1.f/std::max(1.f,ratio), over=db-threshold;
@@ -402,6 +423,7 @@ struct Engine {
                 const float correction=compensate(dryPower,wetPower,amount);
                 left[i]*=correction;if constexpr(channels==2)right[i]*=correction;
             }
+            silenceOutput(dry[0],dry[1],left[i],channels==2?right+i:nullptr);
         }
     }
 };

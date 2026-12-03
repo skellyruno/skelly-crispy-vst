@@ -47,6 +47,9 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     float getOutputPeak() const noexcept { return outputPeak.load(std::memory_order_relaxed); }
     float consumeOutputPeak() noexcept { return outputPeak.exchange(0.f,std::memory_order_relaxed); }
+    // UI-only preferences; never consulted by the audio thread.
+    std::atomic<int> displaySkin{1};
+    std::atomic<bool> displayMotion{true};
 
 private:
     crispy::Engine engine;

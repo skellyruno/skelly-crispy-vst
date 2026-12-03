@@ -142,6 +142,8 @@ void CrispAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::Mi
 void CrispAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("displaySkin",displaySkin.load(),nullptr);
+    state.setProperty("displayMotion",displayMotion.load(),nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
 }
@@ -152,6 +154,8 @@ void CrispAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
         auto incoming=juce::ValueTree::fromXml (*xml);
+        displaySkin.store(juce::jlimit(0,3,int(incoming.getProperty("displaySkin",1))));
+        displayMotion.store(bool(incoming.getProperty("displayMotion",true)));
         // Missing historical fields mean disabled, NOT the new-instance defaults.
         // Explicitly stored values (including automation-compatible IDs) are kept.
         for(const auto* id:{"harmonicMode","warmthMode","refineMode"}){

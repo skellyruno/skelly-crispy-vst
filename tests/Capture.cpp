@@ -31,6 +31,38 @@ int main(int argc,char** argv)
         std::cout<<"Native cinematic bake "<<(written?"PASS":"FAIL")<<" frames="<<count<<" dimensions="<<atlasImage.getWidth()<<"x"<<atlasImage.getHeight()<<"\n";
         return written?0:1;
     }
+    if(argc>2 && juce::String(argv[2])=="--menus"){
+        std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());
+        editor->addToDesktop(juce::ComponentPeer::windowHasTitleBar|juce::ComponentPeer::windowHasCloseButton);
+        editor->setTopLeftPosition(80,80);editor->setVisible(true);editor->toFront(true);
+        auto tick=[](int ms){juce::MessageManager::getInstance()->runDispatchLoopUntil(ms);};
+        auto capture=[&](const char* name,juce::Component& c){auto image=c.createComponentSnapshot(c.getLocalBounds(),true,1.f);auto file=out.getChildFile(name);file.deleteFile();juce::FileOutputStream stream(file);return stream.openedOk()&&juce::PNGImageFormat().writeImageToStream(image,stream);};
+        auto captureMenu=[&](const char* name,int selection=0){tick(250);bool written=false;auto& desktop=juce::Desktop::getInstance();
+            juce::Component::SafePointer<juce::Component> popup;
+            for(int i=0;i<desktop.getNumComponents();++i){auto* c=desktop.getComponent(i);if(c!=editor.get()&&c->isShowing()&&c->getWidth()>90&&c->getHeight()>60){written |= capture(name,*c);popup=c;}}
+            if(selection!=0 && popup!=nullptr){
+                if(selection==2)popup->keyPressed(juce::KeyPress(juce::KeyPress::downKey));
+                if(popup!=nullptr)popup->keyPressed(juce::KeyPress(juce::KeyPress::returnKey));
+            }
+            else juce::PopupMenu::dismissAllActiveMenus();
+            tick(150);juce::PopupMenu::dismissAllActiveMenus();tick(100);return written;};
+        tick(600);juce::ComboBox* combo=nullptr;juce::Button* settings=nullptr;juce::Button* logo=nullptr;juce::Slider* intensity=nullptr;
+        for(int i=0;i<editor->getNumChildComponents();++i){auto* c=editor->getChildComponent(i);if(auto* b=dynamic_cast<juce::Button*>(c)){if(b->getButtonText()=="Settings")settings=b;if(b->getButtonText()=="SkellCore icon theme")logo=b;}
+            if(auto* box=dynamic_cast<juce::ComboBox*>(c))combo=box;
+            if(auto* slider=dynamic_cast<juce::Slider*>(c))if(slider->isVisible()&&slider->getProperties().contains("cosmicPlanet")&&int(slider->getProperties()["cosmicPlanet"])==0)intensity=slider;}
+        if(!combo||!settings||!logo||!intensity)return 1;
+        bool ok=capture("idle_before.png",*editor);tick(1500);ok &=capture("idle_after.png",*editor);
+        intensity->setValue(85.,juce::sendNotificationSync);tick(70);ok &=capture("knob_reaction.png",*editor);
+        combo->showPopup();ok &=captureMenu("preset_menu.png");settings->triggerClick();ok &=captureMenu("settings_menu.png",1);
+        const bool motionMenuOk=!processor.displayMotion.load();ok &=motionMenuOk;
+        logo->triggerClick();ok &=captureMenu("icon_theme_menu.png",2);
+        const bool themeMenuOk=processor.displaySkin.load()==2;ok &=themeMenuOk;
+        std::cout<<"Real popup keyboard selection motion="<<motionMenuOk<<" theme="<<themeMenuOk<<"\n";
+        tick(120);ok &=capture("ivory_icon.png",*editor);
+        processor.displaySkin.store(3);tick(120);ok &=capture("obsidian_icon.png",*editor);
+        tick(200);ok &=capture("motion_off_before.png",*editor);tick(1000);ok &=capture("motion_off_after.png",*editor);
+        editor->removeFromDesktop();std::cout<<"Native menus and motion capture "<<(ok?"PASS":"FAIL")<<"\n";return ok?0:1;
+    }
     // Verify the combined Analog defaults and actual processor output against
     // the previously tested full Refine engine; Digital remains the old path.
     auto combined=[](CrispAudioProcessor& p){
@@ -66,7 +98,10 @@ int main(int argc,char** argv)
     // State persistence and all existing parameter IDs are checked before opening the real editor.
     juce::MemoryBlock state;
     auto* drive=processor.apvts.getParameter("drive"); drive->setValueNotifyingHost(drive->convertTo0to1(7.f));
+    processor.displaySkin.store(3);processor.displayMotion.store(false);
     processor.getStateInformation(state);CrispAudioProcessor recalled;recalled.setStateInformation(state.getData(),int(state.getSize()));
+    if(recalled.displaySkin.load()!=3||recalled.displayMotion.load()){std::cerr<<"display state recall FAIL\n";return 1;}
+    processor.displaySkin.store(1);processor.displayMotion.store(true);
     if(std::abs(recalled.apvts.getRawParameterValue("drive")->load()-7.f)>.001f || recalled.getParameters().size()!=15){std::cerr<<"state FAIL\n";return 1;}
     // Old states must clear the new opt-in even when recalled over an active contour.
     auto old=processor.apvts.copyState();auto oldRefine=old.getChildWithProperty("id","refineMode");
