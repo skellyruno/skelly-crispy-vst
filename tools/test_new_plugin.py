@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -9,12 +10,13 @@ ROOT = Path(__file__).resolve().parents[1]
 spec = importlib.util.spec_from_file_location("new_plugin", ROOT / "tools" / "new_plugin.py")
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
+TEMPLATE_ROOT = Path(os.environ.get("SKELL_GENERATOR_TEMPLATE_ROOT", ROOT))
 
 class GeneratorTests(unittest.TestCase):
     def test_create(self):
         with tempfile.TemporaryDirectory() as root:
             dest = Path(root) / "skell-compressor"
-            module.make_project("Skell Compressor", dest, "SC01")
+            module.make_project("Skell Compressor", dest, "SC01", template_root=TEMPLATE_ROOT)
             self.assertIn("SkellCore::DSP SkellCore::UI", (dest / "CMakeLists.txt").read_text())
             self.assertIn('PLUGIN_CODE SC01', (dest / "CMakeLists.txt").read_text())
             self.assertIn('audio.skell.skellcompressor', (dest / "CMakeLists.txt").read_text())
@@ -29,7 +31,7 @@ class GeneratorTests(unittest.TestCase):
             self.assertIn("smoothedGain_", (dest / "Source" / "PluginProcessor.h").read_text())
             self.assertIn("Skell Compressor", (dest / "Source" / "PluginEditor.cpp").read_text())
             self.assertIn("setResizable(true, true)", (dest / "Source" / "PluginEditor.cpp").read_text())
-            self.assertIn("skullMark_.onClick", (dest / "Source" / "PluginEditor.cpp").read_text())
+            self.assertIn("skinSelector_.onChange", (dest / "Source" / "PluginEditor.cpp").read_text())
             self.assertIn("FORMATS VST3 Standalone", (dest / "CMakeLists.txt").read_text())
             self.assertTrue((dest / ".github/workflows/build.yml").exists())
             self.assertTrue((dest / ".github/workflows/ui-renderer.yml").exists())
@@ -39,15 +41,22 @@ class GeneratorTests(unittest.TestCase):
             self.assertIn("SkellCompressorUIRenderer", (dest / "CMakeLists.txt").read_text())
             self.assertFalse((dest / "SkellCore").exists())
             with self.assertRaises(FileExistsError):
-                module.make_project("Skell Compressor", dest, "SC01")
+                module.make_project("Skell Compressor", dest, "SC01", template_root=TEMPLATE_ROOT)
     def test_long_product_name_gets_bounded_stable_world_id(self):
         with tempfile.TemporaryDirectory() as root:
             name = "Skell " + "Extreme" * 10
             path = Path(root) / "long"
-            module.make_project(name, path, "SX11")
+            module.make_project(name, path, "SX11", template_root=TEMPLATE_ROOT)
             product_id = json.loads((path / "skellworld.json").read_text())["product_id"]
             self.assertLess(len(product_id), 48)
             self.assertIn(product_id, (path / "Source" / "PluginProcessor.h").read_text())
+    def test_existing_product_is_not_a_generator_scaffold(self):
+        with tempfile.TemporaryDirectory() as root:
+            dest = Path(root) / "would-copy-crispy"
+            with self.assertRaisesRegex(ValueError, "not an existing product"):
+                module.make_project("Skell Test", dest, "ST01", template_root=ROOT)
+            self.assertFalse(dest.exists())
+
     def test_invalid_identity(self):
         with tempfile.TemporaryDirectory() as root:
             dest = Path(root) / "bad"
