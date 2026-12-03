@@ -25,4 +25,42 @@ void checkDispatch(){
     }
     std::cout<<"PASS steady/automated dispatch exact equality, mono/stereo, 4 rates\n";
 }
-int main(){checkDispatch();using namespace crispy;float maxNull=0,maxStereo=0,maxPartition=0;constexpr int N=32768;for(double sr:{44100.,48000.,96000.,192000.}){std::vector<float>x(N),l(N),r(N),q(N);for(int i=0;i<N;++i)x[i]=.43f*std::sin(float(2*3.141592653589793*997*i/sr))+.11f*std::sin(float(2*3.141592653589793*80*i/sr));for(float mode:{0.f,1.f}){Controls c;c.multiband=mode;c.mix=0;Engine e;e.prepare(sr,c);l=r=x;e.process(l.data(),r.data(),N);for(int i=0;i<N;++i)maxNull=std::max(maxNull,std::abs(l[i]-x[i]));c.mix=1;c.intensity=c.low=c.mid=c.high=0;e.prepare(sr,c);l=r=x;e.process(l.data(),r.data(),N);for(int i=0;i<N;++i)maxNull=std::max(maxNull,std::abs(l[i]-x[i]));c.intensity=c.low=c.mid=c.high=.8f;c.drive=8;c.ratio=9;c.knee=0;e.prepare(sr,c);l=r=x;q=x;e.process(l.data(),r.data(),N);Engine f;f.prepare(sr,c);for(int i=0;i<N;i+=127)f.process(q.data()+i,nullptr,std::min(127,N-i));for(int i=0;i<N;++i){check(std::isfinite(l[i]),"finite");maxStereo=std::max(maxStereo,std::abs(l[i]-r[i]));maxPartition=std::max(maxPartition,std::abs(l[i]-q[i]));}c.mix=0;c.multiband=1-mode;c.analog=0;e.set(c);e.process(l.data(),r.data(),N);for(int i=0;i<N;++i)maxStereo=std::max(maxStereo,std::abs(l[i]-r[i]));}}check(maxNull==0,"dry and zero intensity exact null");check(maxStereo==0,"stereo automation equality");check(maxPartition==0,"block invariance");check(Engine::reduction(-24,-24,4,0)==0,"zero knee");{Controls c;Engine e;e.prepare(192000,c);float a[]={0,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};e.process(a,nullptr,5);for(float x:a)check(std::isfinite(x),"nonfinite input guard");}std::cout<<"PASS null="<<maxNull<<" stereo="<<maxStereo<<" partition="<<maxPartition<<" rates=4 oversized=32768\n";Controls c;c.multiband=1;c.drive=8;Engine e;e.prepare(48000,c);std::vector<float>l(48000),r(48000);for(int i=0;i<48000;++i)l[i]=r[i]=.4f*std::sin(i*.1f);auto start=std::chrono::steady_clock::now();for(int i=0;i<10;++i)e.process(l.data(),r.data(),48000);std::cout<<"10 seconds synthetic stereo render: "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" sec\n";}
+// Check the unified steady-state specialization and Digital bypass against
+// the generic per-sample implementation, including hidden legacy controls.
+void checkUnifiedDispatch(){
+    using namespace crispy;
+    constexpr int N=4097;
+    for(double rate:{44100.,48000.,96000.,192000.})for(int channels:{1,2}){
+        Controls c;c.harmonic=c.warmth=c.refine=1.f;c.multiband=1.f;
+        Engine fast,reference;fast.prepare(rate,c);reference.prepare(rate,c);
+        std::vector<float> a(N),b(N),l(N),r(N);
+        for(int block=0;block<40;++block){
+            // Several blocks at each setting guarantee the ramps settle at
+            // 192 kHz too, so both fast and transition paths are exercised.
+            if(block%4==0){
+                const int phase=block/4;
+                c.analog=(phase%3==1)?0.f:1.f;
+                c.harmonic=(phase==4)?0.f:1.f;
+                c.warmth=(phase==6)?0.f:1.f;
+                c.refine=(phase==8)?0.f:1.f;
+                c.drive=1.f+float(phase);c.multiband=float(phase%2);
+                c.mix=phase==9?0.f:1.f;c.makeup=float(phase%6);
+                c.threshold=-6.f-float(phase*4);c.ratio=1.f+float(phase);
+                c.knee=float(phase*2);
+            }
+            fast.set(c);reference.set(c);
+            for(int i=0;i<N;++i){
+                a[i]=l[i]=.4f*std::sin(float(i+block*N)*.071f)+.12f*std::cos(float(i)*.019f);
+                b[i]=r[i]=.5f*a[i]+.1f*std::sin(float(i)*.243f);
+            }
+            fast.process(a.data(),channels==2?b.data():nullptr,N);
+            for(int i=0;i<N;i+=113){const int n=std::min(113,N-i);
+                if(channels==2)reference.processImpl<-1,2,false,true>(l.data()+i,r.data()+i,n);
+                else reference.processImpl<-1,1,false,true>(l.data()+i,nullptr,n);
+            }
+            for(int i=0;i<N;++i){check(a[i]==l[i],"unified/generic dispatch left");if(channels==2)check(b[i]==r[i],"unified/generic dispatch right");}
+        }
+    }
+    std::cout<<"PASS unified Analog/Digital dispatch and legacy transitions exact equality, 4 rates\n";
+}
+int main(){checkDispatch();checkUnifiedDispatch();using namespace crispy;float maxNull=0,maxStereo=0,maxPartition=0;constexpr int N=32768;for(double sr:{44100.,48000.,96000.,192000.}){std::vector<float>x(N),l(N),r(N),q(N);for(int i=0;i<N;++i)x[i]=.43f*std::sin(float(2*3.141592653589793*997*i/sr))+.11f*std::sin(float(2*3.141592653589793*80*i/sr));for(float mode:{0.f,1.f}){Controls c;c.multiband=mode;c.mix=0;Engine e;e.prepare(sr,c);l=r=x;e.process(l.data(),r.data(),N);for(int i=0;i<N;++i)maxNull=std::max(maxNull,std::abs(l[i]-x[i]));c.mix=1;c.intensity=c.low=c.mid=c.high=0;e.prepare(sr,c);l=r=x;e.process(l.data(),r.data(),N);for(int i=0;i<N;++i)maxNull=std::max(maxNull,std::abs(l[i]-x[i]));c.intensity=c.low=c.mid=c.high=.8f;c.drive=8;c.ratio=9;c.knee=0;e.prepare(sr,c);l=r=x;q=x;e.process(l.data(),r.data(),N);Engine f;f.prepare(sr,c);for(int i=0;i<N;i+=127)f.process(q.data()+i,nullptr,std::min(127,N-i));for(int i=0;i<N;++i){check(std::isfinite(l[i]),"finite");maxStereo=std::max(maxStereo,std::abs(l[i]-r[i]));maxPartition=std::max(maxPartition,std::abs(l[i]-q[i]));}c.mix=0;c.multiband=1-mode;c.analog=0;e.set(c);e.process(l.data(),r.data(),N);for(int i=0;i<N;++i)maxStereo=std::max(maxStereo,std::abs(l[i]-r[i]));}}check(maxNull==0,"dry and zero intensity exact null");check(maxStereo==0,"stereo automation equality");check(maxPartition==0,"block invariance");check(Engine::reduction(-24,-24,4,0)==0,"zero knee");{Controls c;Engine e;e.prepare(192000,c);float a[]={0,std::numeric_limits<float>::infinity(),std::numeric_limits<float>::quiet_NaN(),std::numeric_limits<float>::max(),-std::numeric_limits<float>::max()};e.process(a,nullptr,5);for(float x:a)check(std::isfinite(x),"nonfinite input guard");}std::cout<<"PASS null="<<maxNull<<" stereo="<<maxStereo<<" partition="<<maxPartition<<" rates=4 oversized=32768\n";Controls c;c.multiband=1;c.drive=8;Engine e;e.prepare(48000,c);std::vector<float>l(48000),r(48000);for(int i=0;i<48000;++i)l[i]=r[i]=.4f*std::sin(i*.1f);auto start=std::chrono::steady_clock::now();for(int i=0;i<10;++i)e.process(l.data(),r.data(),48000);std::cout<<"10 seconds synthetic stereo render: "<<std::chrono::duration<double>(std::chrono::steady_clock::now()-start).count()<<" sec\n";}

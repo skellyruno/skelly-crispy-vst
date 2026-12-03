@@ -197,7 +197,11 @@ struct Engine {
     void process(float* left,float* right,int n) noexcept {
         if(n<=0) return;
         const bool stable=refineRamp.remaining==0 && warmRamp.remaining==0 && harmonicRamp.remaining==0 && std::all_of(ramps.begin(),ramps.end(),[](const Ramp& r){return r.remaining==0;});
-        const bool useContour=harmonicRamp.remaining>0 || harmonicRamp.current>0.f || warmRamp.remaining>0 || refineRamp.remaining>0;
+        // A steady Digital path does not need any contour state or branches.
+        // A pending mode/compatibility transition still runs the full path.
+        const bool digitalOnly=ramps[6].remaining==0 && ramps[6].current<=0.f
+            && harmonicRamp.remaining==0 && warmRamp.remaining==0 && refineRamp.remaining==0;
+        const bool useContour=!digitalOnly && (harmonicRamp.remaining>0 || harmonicRamp.current>0.f || warmRamp.remaining>0 || refineRamp.remaining>0);
         if(useContour){
             if(right) dispatch<2,true>(left,right,n,stable);
             else dispatch<1,true>(left,right,n,stable);
@@ -211,8 +215,12 @@ struct Engine {
     }
     template<size_t Channels,bool Contour> void dispatch(float* left,float* right,int n,bool stable) noexcept {
         if(ramps[6].remaining==0 && ramps[6].current>=1.f) {
-            if(stable) processImpl<1,Channels,true,Contour>(left,right,n);
-            else processImpl<1,Channels,false,Contour>(left,right,n);
+            if(stable){
+                if constexpr(Contour){
+                    if(harmonicRamp.current>=1.f && warmRamp.current>=1.f && refineRamp.current>=1.f){processImpl<1,Channels,true,true,true>(left,right,n);return;}
+                }
+                processImpl<1,Channels,true,Contour>(left,right,n);
+            } else processImpl<1,Channels,false,Contour>(left,right,n);
         } else if(ramps[6].remaining==0 && ramps[6].current<=0.f) {
             if(stable) processImpl<0,Channels,true,Contour>(left,right,n);
             else processImpl<0,Channels,false,Contour>(left,right,n);
@@ -281,17 +289,32 @@ struct Engine {
         }
 #endif
     }
-    template<int Mode,size_t channels,bool Stable,bool Contour=true> void processImpl(float* left,float* right,int n) noexcept {
+    template<int Mode,size_t channels,bool Stable,bool Contour=true,bool Unified=false> void processImpl(float* left,float* right,int n) noexcept {
         std::array<float,12> p{};
+        float cContour=0.f,cWarmth=0.f,cRefine=0.f,cWarmBlend=0.f,cBlend=0.f,amount=0.f;
+        auto character=[&]() noexcept {
+            if constexpr(Contour){
+                cContour=(Stable?harmonicRamp.current:harmonicRamp.next())*p[6];
+                cWarmth=(Stable?warmRamp.current:warmRamp.next())*cContour;
+                cRefine=(Stable?refineRamp.current:refineRamp.next())*cWarmth;
+                if(cRefine>0.f)refineActive=true;else if(refineActive)resetRefine();
+                if(cContour>0.f){updateContour(p[7]);cWarmBlend=cWarmth/cContour;cBlend=cContour/p[6];}
+                else fastPeak=slowPeak=0.f;
+                if(cWarmth>0.f){updateWarm(p[7]);warmActive=true;}else if(warmActive)resetWarm();
+                if(cRefine>0.f){const float activity=(1.f-p[5])*p[0]+p[5]*std::max({p[1],p[2],p[3]});amount=cRefine*std::min(1.f,8.f*p[4]*activity);}
+            }
+        };
         if constexpr(Stable) {
             for(size_t j=0;j<p.size();++j)p[j]=ramps[j].current;
-            updateGain(p);
+            updateGain(p);character();
         }
         for(int i=0;i<n;++i){
             if constexpr(!Stable) {
                 for(size_t j=0;j<p.size();++j)p[j]=ramps[j].next();
-                updateGain(p);
+                updateGain(p);character();
             }
+            const float contour=Unified?1.f:cContour,warmth=Unified?1.f:cWarmth,refine=Unified?1.f:cRefine;
+            const float warmBlend=Unified?1.f:cWarmBlend,blend=Unified?1.f:cBlend;
             float dry[2]={left[i],channels==2?right[i]:0.f};
             float band[4][2]{};
             for(size_t c=0;c<channels;++c){
@@ -301,19 +324,13 @@ struct Engine {
                 const float m=splitHigh[c].low(rest,aHigh);
                 band[0][c]=rest; band[1][c]=l; band[2][c]=m; band[3][c]=rest-m;
             }
-            const float contour=Contour?(Stable?harmonicRamp.current:harmonicRamp.next())*p[6]:0.f;
-            const float warmth=Contour?(Stable?warmRamp.current:warmRamp.next())*contour:0.f;
-            const float refine=Contour?(Stable?refineRamp.current:refineRamp.next())*warmth:0.f;
-            if constexpr(Contour){if(refine>0.f)refineActive=true;else if(refineActive)resetRefine();}
             float transientMix=1.f;
-            if constexpr(Contour) {if(contour>0.f){updateContour(p[7]);transientMix=1.f-contour*(1.f-protectTransient(std::max(std::abs(dry[0]),std::abs(dry[1]))));}
-            else {fastPeak=slowPeak=0.f;}
-                if(warmth>0.f){updateWarm(p[7]);warmActive=true;}else if(warmActive)resetWarm();}
+            if constexpr(Contour) if(contour>0.f)transientMix=1.f-contour*(1.f-protectTransient(std::max(std::abs(dry[0]),std::abs(dry[1]))));
             float delta[2][2]{},makeupPart[2][2]{};
             const float gain=cachedGain;
             const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
             const bool digital=Mode==0 || (Mode<0 && p[6]<1.f), analog=Mode==1 || (Mode<0 && p[6]>0.f);
-            const bool legacyAnalog=analog && contour<p[6];
+            const bool legacyAnalog=!Unified && analog && contour<p[6];
             float allShaped[4][2]{},peaks[4]{},targets[4]{};
             for(size_t b=0;b<4;++b){
                 auto& shaped=allShaped[b];float peak=0;
@@ -325,11 +342,10 @@ struct Engine {
                         const float oldRoot=sameDrive&&previousAnalogValid?previousAnalogRoot[b][c]:std::sqrt(1.f+v*v);
                         a=1.15f*(u+v)/(root+oldRoot);previousAnalogRoot[b][c]=root;}
                     if constexpr(Contour) if(contour>0.f){
-                        const float warmBlend=warmth/contour;
                         float alt=0.f;
                         if(warmBlend<1.f)alt=contourScale*contourAverage(x*contourDrive,previous[b][c]*contourDrive);
                         if(warmBlend>0.f){const float warm=warmScale[b]*contourAverage(x*warmDrive[b],previous[b][c]*warmDrive[b]);alt=warmBlend>=1.f?warm:alt+warmBlend*(warm-alt);}
-                        const float blend=contour/p[6];a=legacyAnalog?a+blend*(alt-a):alt;
+                        a=legacyAnalog?a+blend*(alt-a):alt;
                     }
                     float d=0.f;
                     if(digital){const double f=digitalPrimitive(u);
@@ -381,8 +397,6 @@ struct Engine {
             left[i]=dry[0]+p[4]*((1.f-p[5])*delta[0][0]+p[5]*delta[1][0]);
             if constexpr(channels==2)right[i]=dry[1]+p[4]*((1.f-p[5])*delta[0][1]+p[5]*delta[1][1]);
             if constexpr(Contour) if(refine>0.f){
-                const float activity=(1.f-p[5])*p[0]+p[5]*std::max({p[1],p[2],p[3]});
-                const float amount=refine*std::min(1.f,8.f*p[4]*activity);
                 float dryPower=0.f,wetPower=0.f;
                 for(size_t c=0;c<channels;++c){const float y=c==0?left[i]:right[i];const float unmade=y-p[4]*((1.f-p[5])*makeupPart[0][c]+p[5]*makeupPart[1][c]);dryPower+=dry[c]*dry[c];wetPower+=unmade*unmade;}
                 const float correction=compensate(dryPower,wetPower,amount);
