@@ -38,7 +38,16 @@ jobs:
         run: ctest --test-dir build-core --build-config Release --output-on-failure
       - name: CPU benchmark (non-gating measurements)
         run: ctest --test-dir build-core --build-config Release -R SkellCoreBenchmark -V
+      - name: Check out pinned SkellCore plugin scaffold
+        uses: actions/checkout@v4
+        with:
+          repository: skellyruno/skellcore-vst-template
+          ref: 4c499c58cb3b2791eed2d5dcef6d8d543fcaea8d
+          path: build-core/plugin-scaffold
+          persist-credentials: false
       - name: Verify plugin generator
+        env:
+          SKELL_GENERATOR_TEMPLATE_ROOT: ${{ github.workspace }}/build-core/plugin-scaffold
         run: python tools/test_new_plugin.py
       - name: Test shared Quick4 router contracts
         run: python -m unittest discover -s tests -p test_quick4_projects.py -v
