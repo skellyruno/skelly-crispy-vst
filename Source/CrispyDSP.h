@@ -30,7 +30,7 @@ struct Engine {
     bool previousDigitalValid = false, previousAnalogValid = false;
     std::array<float,4> envelope{1,1,1,1};
     float aLow=0,aHigh=0,attack=0,releaseFast=0,releaseSlow=0;
-    float cachedMakeup=-1.f,cachedGain=1.f,cachedThreshold=1.f,cachedKnee=-1.f,lowerKnee=0.f;
+    float cachedMakeup=-1.f,cachedGain=1.f,cachedThreshold=1.f,cachedKnee=-1.f,lowerKnee=0.f,upperKnee=0.f,thresholdLinear=1.f;
     static std::array<float,12> values(const Controls& c) noexcept {
         auto safe=[](float x,float lo,float hi,float fallback){return std::isfinite(x)?std::clamp(x,lo,hi):fallback;};
         return {safe(c.intensity,0,1,.5f),safe(c.low,0,1,.5f),safe(c.mid,0,1,.5f),safe(c.high,0,1,.5f),safe(c.mix,0,1,1),
@@ -114,7 +114,7 @@ struct Engine {
             float delta[2][2]{};
             if(std::abs(p[11]-cachedMakeup)>0.f){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
             const float gain=cachedGain;
-            if(std::abs(p[8]-cachedThreshold)>0.f || std::abs(p[10]-cachedKnee)>0.f){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);}
+            if(std::abs(p[8]-cachedThreshold)>0.f || std::abs(p[10]-cachedKnee)>0.f){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);upperKnee=std::pow(10.f,(p[8]+.5f*p[10])*.05f);thresholdLinear=std::pow(10.f,p[8]*.05f);}
             const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
             const bool digital=Mode==0 || (Mode<0 && p[6]<1.f), analog=Mode==1 || (Mode<0 && p[6]>0.f);
             for(size_t b=0;b<4;++b){
@@ -134,7 +134,13 @@ struct Engine {
                     peak=std::max(peak,std::abs(shaped[c]));
                 }
                 float target=1.f;
-                if(peak>lowerKnee && p[9]>1.f){const float db=20.f*std::log10(std::max(peak,1.e-9f));target=std::pow(10.f,-.05f*reduction(db,p[8],p[9],p[10]));}
+                if(peak>lowerKnee && p[9]>1.f){
+                    // Above the knee the dB-domain transfer simplifies to a
+                    // linear amplitude power law (one transcendental, not two).
+                    if(peak>=upperKnee || p[10]<=.001f)
+                        target=std::pow(thresholdLinear/peak,1.f-1.f/p[9]);
+                    else {const float db=20.f*std::log10(peak);target=std::pow(10.f,-.05f*reduction(db,p[8],p[9],p[10]));}
+                }
                 auto& env=envelope[b];
                 const float recovery=releaseFast+(releaseSlow-releaseFast)*p[6]*std::clamp((1.f-env)*2.f,0.f,1.f);
                 const float coeff=target<env?attack:recovery;
