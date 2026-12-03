@@ -242,15 +242,7 @@ CrispAudioProcessorEditor::CrispAudioProcessorEditor (CrispAudioProcessor& p)
     addAndMakeVisible (analogToggle);
     analogAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment> (
         processorRef.apvts, "analogMode", analogToggle);
-    addAndMakeVisible(harmonicToggle);
-    harmonicToggle.setTooltip("Alternative Analog harmonic contour with linked transient protection. Analog mode only.");
-    harmonicAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"harmonicMode",harmonicToggle);
-    addAndMakeVisible(refineToggle);
-    refineToggle.setTooltip("Adaptive low-order harmonics and slow stereo-linked RMS compensation. Requires Analog, Harmonic and Warm. Manual Makeup remains active.");
-    refineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"refineMode",refineToggle);
-    addAndMakeVisible(warmthToggle);
-    warmthToggle.setTooltip("Fundamental-focused even harmonics and reduced intermodulation. Requires Analog and Harmonic.");
-    warmthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"warmthMode",warmthToggle);
+    analogToggle.setTooltip("Analog saturation with integrated harmonic warmth, transient protection and level refinement on new instances. Historical presets and projects retain their original sound.");
 
     const std::array<std::pair<juce::Slider*, juce::Label*>, 5> advKnobs = {
         std::pair { &driveKnob,  &driveLabel  },
@@ -360,12 +352,6 @@ void CrispAudioProcessorEditor::updateLayout()
     kneeLabel.setVisible (adv);
     makeupLabel.setVisible (adv);
     analogToggle.setVisible (adv);
-    harmonicToggle.setVisible(adv);
-    harmonicToggle.setEnabled(analogToggle.getToggleState());
-    refineToggle.setVisible(adv);
-    refineToggle.setEnabled(analogToggle.getToggleState() && harmonicToggle.getToggleState() && warmthToggle.getToggleState());
-    warmthToggle.setVisible(adv);
-    warmthToggle.setEnabled(analogToggle.getToggleState() && harmonicToggle.getToggleState());
 
     int targetHeight = adv ? 510 : 366;
     if (getHeight() != targetHeight)
@@ -379,9 +365,6 @@ void CrispAudioProcessorEditor::timerCallback()
 {
     if(shownMultiband!=multibandButton.getToggleState()) updateLayout();
     const bool analog=processorRef.apvts.getRawParameterValue("analogMode")->load()>.5f;
-    harmonicToggle.setEnabled(analog);
-    warmthToggle.setEnabled(analog && processorRef.apvts.getRawParameterValue("harmonicMode")->load()>.5f);
-    refineToggle.setEnabled(analog && processorRef.apvts.getRawParameterValue("harmonicMode")->load()>.5f && processorRef.apvts.getRawParameterValue("warmthMode")->load()>.5f);
     if(analog!=shownAnalog){shownAnalog=analog;repaint(174,330,212,34);}
     float next=juce::jmax(processorRef.consumeOutputPeak(),meter*.86f);
     if(next<.001f)next=0.f;
@@ -517,5 +500,5 @@ void CrispAudioProcessorEditor::resized()
     auto place=[](juce::Slider& s,juce::Label& l,int x,int y,int w,int h){s.setBounds(x,y,w,h);l.setBounds(x,y+h,w,16);};
     if(multibandButton.getToggleState()){place(lowKnob,lowLabel,34,116,112,83);place(midKnob,midLabel,34,222,112,83);place(highKnob,highLabel,414,116,112,83);place(mixKnob,mixLabel,414,222,112,83);}
     else{place(intensityKnob,intensityLabel,10,123,162,160);place(mixKnob,mixLabel,388,123,162,160);}
-    if(advancedButton.getToggleState()){refineToggle.setBounds(110,375,88,23);warmthToggle.setBounds(202,375,82,23);harmonicToggle.setBounds(288,375,99,23);analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
+    if(advancedButton.getToggleState()){analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
 }

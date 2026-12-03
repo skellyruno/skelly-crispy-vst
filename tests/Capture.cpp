@@ -31,6 +31,38 @@ int main(int argc,char** argv)
         std::cout<<"Native cinematic bake "<<(written?"PASS":"FAIL")<<" frames="<<count<<" dimensions="<<atlasImage.getWidth()<<"x"<<atlasImage.getHeight()<<"\n";
         return written?0:1;
     }
+    // Verify the combined Analog defaults and actual processor output against
+    // the previously tested full Refine engine; Digital remains the old path.
+    auto combined=[](CrispAudioProcessor& p){
+        return p.apvts.getRawParameterValue("harmonicMode")->load()>.5f &&
+               p.apvts.getRawParameterValue("warmthMode")->load()>.5f &&
+               p.apvts.getRawParameterValue("refineMode")->load()>.5f;
+    };
+    if(!combined(processor)){std::cerr<<"unified Analog defaults FAIL\n";return 1;}
+    auto verifyEngine=[&](CrispAudioProcessor& p, crispy::Controls controls){
+        for(double rate:{44100.,48000.,96000.,192000.}){
+            p.prepareToPlay(rate,257);crispy::Engine reference;reference.prepare(rate,controls);
+            juce::AudioBuffer<float> a(2,257),b(2,257);juce::MidiBuffer midi;
+            for(int block=0;block<40;++block){
+                for(int i=0;i<257;++i)for(int ch=0;ch<2;++ch){
+                    const float x=.32f*std::sin(float(block*257+i)*.071f)+.12f*std::cos(float(block*257+i)*.019f+float(ch));
+                    a.setSample(ch,i,x);b.setSample(ch,i,x);
+                }
+                p.processBlock(a,midi);reference.process(b.getWritePointer(0),b.getWritePointer(1),257);
+                for(int ch=0;ch<2;++ch)for(int i=0;i<257;++i)
+                    if(std::abs(a.getSample(ch,i)-b.getSample(ch,i))>2.e-6f)return false;
+            }
+        }
+        return true;
+    };
+    crispy::Controls unified;unified.harmonic=unified.warmth=unified.refine=1.f;
+    if(!verifyEngine(processor,unified)){std::cerr<<"unified Analog audio FAIL\n";return 1;}
+    processor.apvts.getParameter("analogMode")->setValueNotifyingHost(0.f);
+    crispy::Controls digital;digital.analog=0.f;
+    if(!verifyEngine(processor,digital)){std::cerr<<"Digital compatibility FAIL\n";return 1;}
+    processor.apvts.getParameter("analogMode")->setValueNotifyingHost(1.f);
+    processor.prepareToPlay(48000,512);
+    std::cout<<"unified Analog and Digital audio PASS (4 rates)\n";
     // State persistence and all existing parameter IDs are checked before opening the real editor.
     juce::MemoryBlock state;
     auto* drive=processor.apvts.getParameter("drive"); drive->setValueNotifyingHost(drive->convertTo0to1(7.f));
@@ -61,12 +93,23 @@ int main(int argc,char** argv)
     if(recalled.apvts.getRawParameterValue("warmthMode")->load()>.5f){std::cerr<<"contour state migration FAIL\n";return 1;}
     recalled.setStateInformation(legacy.getData(),int(legacy.getSize()));
     if(recalled.apvts.getRawParameterValue("harmonicMode")->load()>.5f||recalled.apvts.getRawParameterValue("warmthMode")->load()>.5f){std::cerr<<"legacy state FAIL\n";return 1;}
-    harmonic->setValueNotifyingHost(0.f);warm->setValueNotifyingHost(0.f);refine->setValueNotifyingHost(0.f);std::cout<<"state PASS (15 parameters, legacy/contour/warm migration, refine recall)\n";
+    if(recalled.apvts.getRawParameterValue("refineMode")->load()>.5f){std::cerr<<"legacy refine state FAIL\n";return 1;}
+    crispy::Controls legacyAudio;legacyAudio.drive=7.f;
+    if(!verifyEngine(recalled,legacyAudio)){std::cerr<<"legacy Analog audio FAIL\n";return 1;}
+    harmonic->setValueNotifyingHost(1.f);warm->setValueNotifyingHost(1.f);refine->setValueNotifyingHost(1.f);std::cout<<"state PASS (15 parameters, legacy/contour/warm migration, refine recall)\n";
     drive->setValueNotifyingHost(drive->convertTo0to1(3.f));
     std::unique_ptr<juce::AudioProcessorEditor> editor(processor.createEditor());editor->setVisible(true);
     auto* mb=processor.apvts.getParameter("multiband");
     juce::AudioBuffer<float> signal(2,512);juce::MidiBuffer midi;
     bool ok=true;
+    int analogButtons=0;
+    for(int i=0;i<editor->getNumChildComponents();++i)if(auto* button=dynamic_cast<juce::ToggleButton*>(editor->getChildComponent(i))){
+        const auto name=button->getButtonText();
+        if(name=="ANALOG MODE")++analogButtons;
+        if(name=="HARMONIC"||name=="WARM"||name=="REFINE")ok=false;
+    }
+    ok &= analogButtons==1;
+    std::cout<<"single Analog control "<<(ok?"PASS":"FAIL")<<"\n";
     // The sculpture must be an actual transparent, non-flat 3D view. Compare
     // two camera poses, and verify role accents use the exact Studio color.
     const auto front=crispy::skull3d::render(0.f), angled=crispy::skull3d::render(.60f);
@@ -222,7 +265,7 @@ int main(int argc,char** argv)
     auto roundTrip=quick4::presetRoundTrip(processor,recalled);
     ok &= bool(roundTrip.getProperty("passed",false));
     quick4::writeReport(out.getChildFile("state.json"),roundTrip);
-    const float defaults[]={50.f,50.f,50.f,50.f,100.f,0.f,1.f,3.f,-24.f,2.5f,12.f,5.f,0.f,0.f,0.f};
+    const float defaults[]={50.f,50.f,50.f,50.f,100.f,0.f,1.f,3.f,-24.f,2.5f,12.f,5.f,1.f,1.f,1.f};
     const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode","warmthMode","refineMode"};
     for(size_t i=0;i<15;++i){auto* parameter=processor.apvts.getParameter(ids[i]);parameter->setValueNotifyingHost(parameter->convertTo0to1(defaults[i]));}
     juce::MessageManager::getInstance()->runDispatchLoopUntil(150);
@@ -234,23 +277,21 @@ int main(int argc,char** argv)
         if(auto* b=dynamic_cast<juce::ToggleButton*>(editor->getChildComponent(i)))
             if(b->getButtonText()=="ADVANCED")advanced=b;
     sc::Options options;options.project="Skell Crispy";
-    options.scenes={{"default",560,366,0,0,false},{"multiband",560,366,0,1,false},{"advanced",560,510,0,1,true},{"advanced_single",560,510,0,0,true},{"active",560,366,0,0,false},{"idle_later",560,366,0,0,false},{"harmonic_advanced",560,510,0,1,true},{"vocal_silk",560,510,0,1,true},{"vocal_velvet",560,510,0,1,true},{"808_ember",560,510,0,1,true},{"refine_active",560,510,0,1,true}};
-    options.mustDiffer={{"default","multiband"},{"advanced","advanced_single"},{"default","active"},{"default","idle_later"},{"advanced","harmonic_advanced"},{"vocal_silk","vocal_velvet"},{"808_ember","refine_active"}};
+    options.scenes={{"default",560,366,0,0,false},{"multiband",560,366,0,1,false},{"advanced",560,510,0,1,true},{"advanced_single",560,510,0,0,true},{"active",560,366,0,0,false},{"idle_later",560,366,0,0,false},{"digital_advanced",560,510,0,1,true},{"vocal_silk",560,510,0,1,true},{"vocal_velvet",560,510,0,1,true},{"808_ember",560,510,0,1,true}};
+    options.mustDiffer={{"default","multiband"},{"advanced","advanced_single"},{"default","active"},{"default","idle_later"},{"advanced","digital_advanced"},{"vocal_silk","vocal_velvet"}};
     options.configure=[&](const sc::Scene& scene){
-        harmonic->setValueNotifyingHost((scene.id=="harmonic_advanced"||scene.id=="vocal_silk"||scene.id=="vocal_velvet"||scene.id=="808_ember")?1.f:0.f);
-        warm->setValueNotifyingHost((scene.id=="vocal_velvet"||scene.id=="808_ember")?1.f:0.f);
-        refine->setValueNotifyingHost(0.f);
+        harmonic->setValueNotifyingHost(1.f);warm->setValueNotifyingHost(1.f);refine->setValueNotifyingHost(1.f);
+        processor.apvts.getParameter("analogMode")->setValueNotifyingHost(scene.id=="digital_advanced"?0.f:1.f);
         processor.prepareToPlay(48000,512);
         mb->setValueNotifyingHost(scene.mode?1.f:0.f);
         if(advanced)advanced->setToggleState(scene.browser,juce::sendNotificationSync);
         if(scene.id=="vocal_silk"||scene.id=="vocal_velvet"||scene.id=="808_ember")for(int i=0;i<editor->getNumChildComponents();++i)if(auto* combo=dynamic_cast<juce::ComboBox*>(editor->getChildComponent(i)))combo->setSelectedId(scene.id=="vocal_silk"?4:(scene.id=="vocal_velvet"?8:9),juce::sendNotificationSync);
-        if(scene.id=="refine_active"){for(int i=0;i<editor->getNumChildComponents();++i)if(auto* combo=dynamic_cast<juce::ComboBox*>(editor->getChildComponent(i)))combo->setSelectedId(9,juce::sendNotificationSync);harmonic->setValueNotifyingHost(1.f);warm->setValueNotifyingHost(1.f);refine->setValueNotifyingHost(1.f);}
         if(scene.id=="active") {for(int ch=0;ch<2;++ch)for(int i=0;i<512;++i)signal.setSample(ch,i,.22f*std::sin(float(i)*.13f));processor.processBlock(signal,midi);}
         for(int i=0;i<30;++i){
             if(scene.id=="active"){for(int ch=0;ch<2;++ch)for(int j=0;j<512;++j)signal.setSample(ch,j,.22f*std::sin(float(j)*.13f));processor.processBlock(signal,midi);}
             juce::MessageManager::getInstance()->runDispatchLoopUntil(15);
         }
-        if(scene.id=="refine_active"){const bool enabled=processor.apvts.getRawParameterValue("harmonicMode")->load()>.5f&&processor.apvts.getRawParameterValue("warmthMode")->load()>.5f&&processor.apvts.getRawParameterValue("refineMode")->load()>.5f;ok &= enabled;std::cout<<"Refine capture state "<<(enabled?"PASS":"FAIL")<<"\n";}
+        if(scene.id=="advanced"||scene.id=="advanced_single")ok &= combined(processor);
     };
     options.inspect=[&](){juce::StringArray issues;for(int i=0;i<editor->getNumChildComponents();++i){auto* child=editor->getChildComponent(i);if(child->isVisible() && !editor->getLocalBounds().contains(child->getBounds()))issues.add("Visible control outside editor");}return issues;};
     auto report=sc::render(*editor,out.getChildFile("skellcore"),options);ok &= report.passed();

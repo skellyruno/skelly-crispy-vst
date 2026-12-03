@@ -68,12 +68,15 @@ CrispAudioProcessor::createParameterLayout()
         juce::ParameterID { ParamID::makeup, 1 }, "Makeup",
         juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 5.0f));
 
+    // Combined Analog is the new-instance default. Keep all three compatibility
+    // IDs and their automation behavior so historical project/preset sounds recall.
+    // The editor no longer exposes these implementation switches.
     layout.add (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID { "harmonicMode", 1 }, "Harmonic Contour", false));
+        juce::ParameterID { "harmonicMode", 1 }, "Harmonic Contour", true));
     layout.add (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID { "warmthMode", 1 }, "Warm Character", false));
+        juce::ParameterID { "warmthMode", 1 }, "Warm Character", true));
     layout.add (std::make_unique<juce::AudioParameterBool> (
-        juce::ParameterID { "refineMode", 1 }, "Refine and Auto Level", false));
+        juce::ParameterID { "refineMode", 1 }, "Refine and Auto Level", true));
     return layout;
 }
 
@@ -149,6 +152,8 @@ void CrispAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
         auto incoming=juce::ValueTree::fromXml (*xml);
+        // Missing historical fields mean disabled, NOT the new-instance defaults.
+        // Explicitly stored values (including automation-compatible IDs) are kept.
         for(const auto* id:{"harmonicMode","warmthMode","refineMode"}){
             if(!incoming.getChildWithProperty("id", id).isValid()){
                 auto current=apvts.copyState().getChildWithProperty("id", id).createCopy();

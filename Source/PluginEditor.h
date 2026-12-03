@@ -115,15 +115,12 @@ private:
 
     juce::ToggleButton advancedButton { "ADVANCED" };
     juce::ToggleButton analogToggle { "ANALOG MODE" };
-    juce::ToggleButton harmonicToggle { "HARMONIC" };
-    juce::ToggleButton refineToggle { "REFINE" };
-    juce::ToggleButton warmthToggle { "WARM" };
 
     juce::Slider driveKnob, threshKnob, ratioKnob, kneeKnob, makeupKnob;
     juce::Label driveLabel, threshLabel, ratioLabel, kneeLabel, makeupLabel;
 
     std::unique_ptr<juce::AudioProcessorValueTreeState::SliderAttachment> driveAttachment, threshAttachment, ratioAttachment, kneeAttachment, makeupAttachment;
-    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> analogAttachment, harmonicAttachment, warmthAttachment, refineAttachment;
+    std::unique_ptr<juce::AudioProcessorValueTreeState::ButtonAttachment> analogAttachment;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CrispAudioProcessorEditor)
 };
