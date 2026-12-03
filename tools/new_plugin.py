@@ -12,7 +12,8 @@ DEFAULT_REV = "4c499c58cb3b2791eed2d5dcef6d8d543fcaea8d"
 DEFAULT_REPO = "https://github.com/skellyruno/skellcore-vst-template.git"
 
 def make_project(name: str, destination: Path, code: str,
-                 core_rev: str = DEFAULT_REV, core_repo: str = DEFAULT_REPO):
+                 core_rev: str = DEFAULT_REV, core_repo: str = DEFAULT_REPO,
+                 *, template_root: Path = ROOT):
     if not re.fullmatch(r"[A-Za-z0-9]{4}", code):
         raise ValueError("--code must be exactly four ASCII letters/digits, unique to this plugin")
     # Prevent collisions with known VST3 product codes from existing SKELL
@@ -40,13 +41,19 @@ def make_project(name: str, destination: Path, code: str,
     destination = destination.resolve()
     if destination.exists():
         raise FileExistsError(f"Destination already exists: {destination}")
-    if not (ROOT / "Source" / "PluginProcessor.cpp").is_file():
-        raise FileNotFoundError("Run this generator from the SkellCore template checkout")
+    template_root = template_root.resolve()
+    processor = template_root / "Source" / "PluginProcessor.h"
+    renderer = template_root / "tools" / "SkellCoreUiRendererMain.cpp"
+    if not all((template_root / "Source" / f"Plugin{kind}.{ext}").is_file()
+               for kind in ("Processor", "Editor") for ext in ("h", "cpp")) or not renderer.is_file():
+        raise FileNotFoundError("--template-root must be a complete SkellCore template checkout")
+    if not re.search(r"\bclass\s+SkellAudioProcessor\b", processor.read_text(encoding="utf-8")):
+        raise ValueError("--template-root must contain the SkellCore scaffold, not an existing product")
     destination.mkdir(parents=True, exist_ok=False)
     try:
         src = destination / "Source"
         src.mkdir()
-        for oldfile in sorted((ROOT / "Source").iterdir()):
+        for oldfile in sorted((template_root / "Source").iterdir()):
             if oldfile.suffix not in (".cpp", ".h"):
                 continue
             body = oldfile.read_text(encoding="utf-8")
@@ -104,7 +111,7 @@ endif()
 """
         ui_tools = destination / "tools"
         ui_tools.mkdir()
-        renderer_source = (ROOT / "tools" / "SkellCoreUiRendererMain.cpp").read_text(encoding="utf-8")
+        renderer_source = renderer.read_text(encoding="utf-8")
         renderer_source = renderer_source.replace("SkellAudioProcessor", f"{target}AudioProcessor")
         renderer_source = renderer_source.replace("SkellCore template Studio UI", name)
         renderer_source = renderer_source.replace("quickstart_", "plugin_")
@@ -225,9 +232,10 @@ def main():
     p.add_argument("--code", required=True, help="Four-character unique VST3 plugin code")
     p.add_argument("--core-rev", default=DEFAULT_REV)
     p.add_argument("--core-repo", default=DEFAULT_REPO)
+    p.add_argument("--template-root", type=Path, default=ROOT, help="Local checkout of the SkellCore VST scaffold")
     a = p.parse_args()
     try:
-        print(f"Created {make_project(a.name, a.destination, a.code, a.core_rev, a.core_repo)}")
+        print(f"Created {make_project(a.name, a.destination, a.code, a.core_rev, a.core_repo, template_root=a.template_root)}")
     except (ValueError, FileExistsError, FileNotFoundError) as exc:
         p.error(str(exc))
 
