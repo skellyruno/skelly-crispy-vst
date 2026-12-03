@@ -38,6 +38,10 @@ class GeneratorTests(unittest.TestCase):
             self.assertIn("SkellCore::UIRenderer", (dest / "CMakeLists.txt").read_text())
             self.assertIn("SkellCompressorUIRenderer", (dest / "CMakeLists.txt").read_text())
             self.assertFalse((dest / "SkellCore").exists())
+            self.assertEqual({p.name for p in (dest / "Source").iterdir()}, set(module.TEMPLATE_FILES))
+            for path in (dest / "Source").iterdir():
+                self.assertNotIn("CrispAudioProcessor", path.read_text())
+                self.assertNotIn("CrispyDSP", path.read_text())
             with self.assertRaises(FileExistsError):
                 module.make_project("Skell Compressor", dest, "SC01")
     def test_long_product_name_gets_bounded_stable_world_id(self):

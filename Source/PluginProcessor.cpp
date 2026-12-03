@@ -68,6 +68,15 @@ CrispAudioProcessor::createParameterLayout()
         juce::ParameterID { ParamID::makeup, 1 }, "Makeup",
         juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 5.0f));
 
+    // Combined Analog is the new-instance default. Keep all three compatibility
+    // IDs and their automation behavior so historical project/preset sounds recall.
+    // The editor no longer exposes these implementation switches.
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "harmonicMode", 1 }, "Harmonic Contour", true));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "warmthMode", 1 }, "Warm Character", true));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "refineMode", 1 }, "Refine and Auto Level", true));
     return layout;
 }
 
@@ -80,7 +89,7 @@ CrispAudioProcessor::CrispAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "CrispState", createParameterLayout())
 {
-    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup"};
+    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode","warmthMode","refineMode"};
     for(size_t i=0;i<params.size();++i) params[i]=apvts.getRawParameterValue(ids[i]);
 }
 
@@ -105,7 +114,7 @@ crispy::Controls CrispAudioProcessor::readControls() const noexcept
 {
     auto get=[&](size_t i){return params[i]->load(std::memory_order_relaxed);};
     return {get(0)*.01f,get(1)*.01f,get(2)*.01f,get(3)*.01f,get(4)*.01f,
-            get(5),get(6),get(7),get(8),get(9),get(10),get(11)};
+            get(5),get(6),get(7),get(8),get(9),get(10),get(11),get(12),get(13),get(14)};
 }
 void CrispAudioProcessor::prepareToPlay(double sampleRate,int)
 {
@@ -133,6 +142,8 @@ void CrispAudioProcessor::processBlock(juce::AudioBuffer<float>& buffer,juce::Mi
 void CrispAudioProcessor::getStateInformation (juce::MemoryBlock& destData)
 {
     auto state = apvts.copyState();
+    state.setProperty("displaySkin",displaySkin.load(),nullptr);
+    state.setProperty("displayMotion",displayMotion.load(),nullptr);
     std::unique_ptr<juce::XmlElement> xml (state.createXml());
     copyXmlToBinary (*xml, destData);
 }
@@ -141,7 +152,20 @@ void CrispAudioProcessor::setStateInformation (const void* data, int sizeInBytes
 {
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    {
+        auto incoming=juce::ValueTree::fromXml (*xml);
+        displaySkin.store(juce::jlimit(0,3,int(incoming.getProperty("displaySkin",1))));
+        displayMotion.store(bool(incoming.getProperty("displayMotion",true)));
+        // Missing historical fields mean disabled, NOT the new-instance defaults.
+        // Explicitly stored values (including automation-compatible IDs) are kept.
+        for(const auto* id:{"harmonicMode","warmthMode","refineMode"}){
+            if(!incoming.getChildWithProperty("id", id).isValid()){
+                auto current=apvts.copyState().getChildWithProperty("id", id).createCopy();
+                if(current.isValid()){current.setProperty("value",0.f,nullptr);incoming.addChild(current,-1,nullptr);}
+            }
+        }
+        apvts.replaceState(incoming);
+    }
 }
 
 // =============================================================================

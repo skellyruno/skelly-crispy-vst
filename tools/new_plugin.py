@@ -8,6 +8,8 @@ import shutil
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+TEMPLATE_SOURCE = ROOT / "tools" / "generator_template" / "Source"
+TEMPLATE_FILES = ("PluginProcessor.cpp", "PluginProcessor.h", "PluginEditor.cpp", "PluginEditor.h")
 DEFAULT_REV = "4c499c58cb3b2791eed2d5dcef6d8d543fcaea8d"
 DEFAULT_REPO = "https://github.com/skellyruno/skellcore-vst-template.git"
 
@@ -40,15 +42,16 @@ def make_project(name: str, destination: Path, code: str,
     destination = destination.resolve()
     if destination.exists():
         raise FileExistsError(f"Destination already exists: {destination}")
-    if not (ROOT / "Source" / "PluginProcessor.cpp").is_file():
-        raise FileNotFoundError("Run this generator from the SkellCore template checkout")
+    if any(not (TEMPLATE_SOURCE / name).is_file() for name in TEMPLATE_FILES):
+        raise FileNotFoundError("Generic SkellCore generator template snapshot is incomplete")
+    if "class SkellAudioProcessor" not in (TEMPLATE_SOURCE / "PluginProcessor.h").read_text(encoding="utf-8"):
+        raise ValueError("Generator template is not the generic SkellCore processor")
     destination.mkdir(parents=True, exist_ok=False)
     try:
         src = destination / "Source"
         src.mkdir()
-        for oldfile in sorted((ROOT / "Source").iterdir()):
-            if oldfile.suffix not in (".cpp", ".h"):
-                continue
+        for filename in TEMPLATE_FILES:
+            oldfile = TEMPLATE_SOURCE / filename
             body = oldfile.read_text(encoding="utf-8")
             body = body.replace("SkellAudioProcessor", f"{target}AudioProcessor")
             body = body.replace("Skell Quickstart", name)

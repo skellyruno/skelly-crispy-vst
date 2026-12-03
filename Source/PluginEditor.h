@@ -4,6 +4,7 @@
 #include "PluginProcessor.h"
 #include "SpectralSkeleton.h"
 #include "SkellCore/SkellHardwareUI.h"
+#include "../SkellCore/include/SkellCore/SkullTheme.h"
 
 // =============================================================================
 //  CrispLookAndFeel  —  Dark minimal style
@@ -12,6 +13,7 @@ class CrispLookAndFeel : public juce::LookAndFeel_V4
 {
 public:
     CrispLookAndFeel();
+    float planetPhase=0.f;
 
     void drawRotarySlider (juce::Graphics&,
                            int x, int y, int width, int height,
@@ -25,6 +27,10 @@ public:
     juce::Font getComboBoxFont (juce::ComboBox&) override;
     void drawComboBox(juce::Graphics&, int, int, bool, int, int, int, int, juce::ComboBox&) override;
     void positionComboBoxText(juce::ComboBox&, juce::Label&) override;
+    void drawPopupMenuBackground(juce::Graphics&,int,int) override;
+    juce::Font getPopupMenuFont() override;
+    void getIdealPopupMenuItemSize(const juce::String&,bool,int,int&,int&) override;
+    juce::PopupMenu::Options getOptionsForComboBoxPopupMenu(juce::ComboBox&,juce::Label&) override;
 
     void drawToggleButton (juce::Graphics&, juce::ToggleButton&,
                            bool shouldDrawButtonAsHighlighted,
@@ -54,6 +60,15 @@ public:
     }
 };
 
+// Transparent accessible hit target over the painted celestial skull.
+class CrispIconButton final : public juce::Button {
+public:
+    CrispIconButton():juce::Button("SkellCore icon theme") {setButtonText("SkellCore icon theme");}
+    void paintButton(juce::Graphics& g,bool over,bool) override {
+        if(over||hasKeyboardFocus(true)){g.setColour(juce::Colour(0xffa3ff39).withAlpha(.45f));g.drawRoundedRectangle(getLocalBounds().toFloat().reduced(.5f),5.f,.8f);}
+    }
+};
+
 // =============================================================================
 //  CrispAudioProcessorEditor
 // =============================================================================
@@ -77,6 +92,12 @@ private:
     crispy::anatomy::PoseCache skeletonPose;
     float wispPhase = 0.f;
     bool animateWisp = true;
+    float orbitPhase=0.f,gestureEnergy=0.f;
+    bool visualReady=false,alternateFrame=false;
+    skellcore::ui::SkullSkin iconSkin=skellcore::ui::SkullSkin::Neon;
+    CrispIconButton iconButton;
+    void showDisplayMenu(juce::Component& anchor);
+    void syncDisplayPreferences();
     CrispSettingsButton settingsButton;
     bool shownMultiband = false;
     bool shownAnalog = true;

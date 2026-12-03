@@ -143,7 +143,7 @@ inline juce::Colour roleColour(int type) noexcept {
     constexpr std::array<juce::uint32,5> roles {0xffa3ff39,0xffe0e8dc,0xffdfc48c,0xff8bd5d2,0xffbbc89a};
     return juce::Colour(roles[size_t(juce::jlimit(0,4,type))]);
 }
-inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,float start,float end,int type,juce::Colour accent,bool hover) {
+inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,float start,float end,int type,juce::Colour accent,bool hover,float rotation=0.f) {
     // Five immutable textures are shared by all controls in this process, not regenerated per paint.
     static const std::array<juce::Image,5> worlds{planet(0),planet(1),planet(2),planet(3),planet(4)};
     const auto c=b.getCentre();const float size=juce::jmin(b.getWidth(),b.getHeight()),r=size*((type==1||type==2)?.328f:.365f),orbit=size*.455f;
@@ -154,7 +154,12 @@ inline void drawPlanet(juce::Graphics& g,juce::Rectangle<float> b,float value,fl
     g.setOpacity(1.f);g.setImageResamplingQuality(juce::Graphics::highResamplingQuality);
     juce::ColourGradient shadow(juce::Colour(0xff020504).withAlpha(.63f),c.x,c.y+r*.20f,juce::Colours::transparentBlack,c.x+r*1.3f,c.y,true);
     g.setGradientFill(shadow);g.fillEllipse(sphere.expanded(r*.32f));
-    g.setOpacity(1.f);g.drawImage(worlds[size_t(type)],sphere.withSizeKeepingCentre(2*r*extent,2*r*extent));
+    {juce::Graphics::ScopedSaveState planetState(g);
+        // Rotate the baked world only, never its value arc or lunar indicator.
+        g.setImageResamplingQuality(juce::Graphics::mediumResamplingQuality);
+        g.addTransform(juce::AffineTransform::rotation(rotation,c.x,c.y));
+        g.setOpacity(1.f);g.drawImage(worlds[size_t(type)],sphere.withSizeKeepingCentre(2*r*extent,2*r*extent));
+    }
     // The atmosphere receives the same light direction as the Cycles key; no full-circle neon rim.
     if(type!=1 && type!=2){juce::Path crescent;crescent.addCentredArc(c.x,c.y,r,r,0,-1.43f,.20f,true);
         g.setColour(accent.withAlpha(.10f));g.strokePath(crescent,juce::PathStrokeType(juce::jmax(.8f,size*.017f)));

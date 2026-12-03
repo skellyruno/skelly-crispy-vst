@@ -14,6 +14,7 @@ public:
     // ── Lifecycle ─────────────────────────────────────────────────────────────
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    using juce::AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     // ── Bus layout ────────────────────────────────────────────────────────────
@@ -46,11 +47,14 @@ public:
     static juce::AudioProcessorValueTreeState::ParameterLayout createParameterLayout();
     float getOutputPeak() const noexcept { return outputPeak.load(std::memory_order_relaxed); }
     float consumeOutputPeak() noexcept { return outputPeak.exchange(0.f,std::memory_order_relaxed); }
+    // UI-only preferences; never consulted by the audio thread.
+    std::atomic<int> displaySkin{1};
+    std::atomic<bool> displayMotion{true};
 
 private:
     crispy::Engine engine;
     std::atomic<float> outputPeak { 0.f };
-    std::array<std::atomic<float>*,12> params{};
+    std::array<std::atomic<float>*,15> params{};
     crispy::Controls readControls() const noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CrispAudioProcessor)
