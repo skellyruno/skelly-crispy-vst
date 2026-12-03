@@ -14,6 +14,7 @@ struct Controls {
     float intensity=.5f, low=.5f, mid=.5f, high=.5f, mix=1.f;
     float multiband=0.f, analog=1.f, drive=3.f, threshold=-24.f, ratio=2.5f, knee=12.f, makeup=5.f;
     float harmonic=0.f; // opt-in; legacy state and default remain original
+    float warmth=0.f; // opt-in; original Contour remains unchanged
 };
 struct Ramp {
     float current=0, target=0, step=0; int remaining=0, length=1;
@@ -27,7 +28,13 @@ struct Split {
 };
 struct Engine {
     std::array<Ramp,12> ramps{};
-    Ramp harmonicRamp{};
+    Ramp harmonicRamp{},warmRamp{};
+    std::array<Split,2> warmLow{},warmLow2{},warmDC{};
+    bool warmActive=false;
+    float warmCachedDrive=-1.f;
+    float warmLP=0.f,warmHP=0.f,warmPeakFall=0.f,warmRmsPole=0.f,warmGatePole=0.f;
+    std::array<float,2> warmPeak{},warmPower{},warmGate{};
+    std::array<float,4> warmDrive{},warmScale{};
     float contourDrive=0.f,contourScale=0.f,contourCachedDrive=-1.f;
     float fastPeak=0.f,slowPeak=0.f,fastFall=0.f,slowRise=0.f,slowFall=0.f;
     std::array<Split,2> splitLow{},splitHigh{};
@@ -51,13 +58,16 @@ struct Engine {
         aLow=coef(200); aHigh=coef(4000); attack=pole(5); releaseFast=pole(55); releaseSlow=pole(150);
         fastFall=pole(12);slowRise=pole(22);slowFall=pole(90);fastPeak=slowPeak=0.f;contourCachedDrive=-1.f;
         harmonicRamp.reset(harmonicValue(c),int(sampleRate*.020));
+        warmRamp.reset(warmValue(c),int(sampleRate*.020));
+        resetWarm();warmCachedDrive=-1.f;warmLP=coef(230);warmHP=coef(8);warmPeakFall=pole(250);warmRmsPole=pole(100);warmGatePole=pole(80);warmPeak={};warmPower={};warmGate={};
         splitLow={}; splitHigh={}; previous={}; previousDigital={}; previousAnalogRoot={}; previousDrive=-1.f; previousDigitalValid=false;previousAnalogValid=false; envelope.fill(1.f);
         cachedMakeup=-1.f; cachedThreshold=1.f; cachedKnee=-1.f;
         (void) digitalTable(); // immutable lookup is initialized off the audio thread
         auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].reset(v[i],int(sampleRate*.020));
     }
     static float harmonicValue(const Controls& c) noexcept {return std::isfinite(c.harmonic)?std::clamp(c.harmonic,0.f,1.f):0.f;}
-    void set(const Controls& c) noexcept { auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].set(v[i]); harmonicRamp.set(harmonicValue(c)); }
+    static float warmValue(const Controls& c) noexcept {return std::isfinite(c.warmth)?std::clamp(c.warmth,0.f,1.f):0.f;}
+    void set(const Controls& c) noexcept { auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].set(v[i]); harmonicRamp.set(harmonicValue(c));warmRamp.set(warmValue(c)); }
     static float shape(float x,float a) noexcept {
         if(a>=1.f) return 1.15f*x/std::sqrt(1.f+x*x);
         if(a<=0.f) return .9866f*std::tanh(x);
@@ -136,6 +146,14 @@ struct Engine {
         const float u=.6f*drive;
         contourScale=1.15f*u/std::sqrt(1.f+u*u)/float(contourShape(.6*contourDrive));
     }
+    void updateWarm(float drive) noexcept {
+        if(std::abs(drive-warmCachedDrive)<=0.f)return;
+        warmCachedDrive=drive;
+        for(size_t b=0;b<4;++b){const float factor=b==1?.87f:(b==3?.45f:.72f);warmDrive[b]=contourDrive*factor;warmScale[b]=contourScale*float(contourShape(.6*contourDrive)/contourShape(.6*warmDrive[b]));}
+    }
+    void resetWarm() noexcept {
+        warmActive=false;warmLow={};warmLow2={};warmDC={};warmPeak={};warmPower={};warmGate={};
+    }
     float protectTransient(float peak) noexcept {
         fastPeak=peak>fastPeak?peak:peak+(fastPeak-peak)*fastFall;
         slowPeak=fastPeak+(slowPeak-fastPeak)*(fastPeak>slowPeak?slowRise:slowFall);
@@ -148,13 +166,14 @@ struct Engine {
     }
     void process(float* left,float* right,int n) noexcept {
         if(n<=0) return;
-        const bool stable=harmonicRamp.remaining==0 && std::all_of(ramps.begin(),ramps.end(),[](const Ramp& r){return r.remaining==0;});
-        const bool useContour=harmonicRamp.remaining>0 || harmonicRamp.current>0.f;
+        const bool stable=warmRamp.remaining==0 && harmonicRamp.remaining==0 && std::all_of(ramps.begin(),ramps.end(),[](const Ramp& r){return r.remaining==0;});
+        const bool useContour=harmonicRamp.remaining>0 || harmonicRamp.current>0.f || warmRamp.remaining>0;
         if(useContour){
             if(right) dispatch<2,true>(left,right,n,stable);
             else dispatch<1,true>(left,right,n,stable);
         } else {
             fastPeak=slowPeak=0.f;
+            if(warmActive)resetWarm();
             if(right) dispatch<2,false>(left,right,n,stable);
             else dispatch<1,false>(left,right,n,stable);
         }
@@ -252,9 +271,11 @@ struct Engine {
                 band[0][c]=rest; band[1][c]=l; band[2][c]=m; band[3][c]=rest-m;
             }
             const float contour=Contour?(Stable?harmonicRamp.current:harmonicRamp.next())*p[6]:0.f;
+            const float warmth=Contour?(Stable?warmRamp.current:warmRamp.next())*contour:0.f;
             float transientMix=1.f;
             if constexpr(Contour) {if(contour>0.f){updateContour(p[7]);transientMix=1.f-contour*(1.f-protectTransient(std::max(std::abs(dry[0]),std::abs(dry[1]))));}
-            else {fastPeak=slowPeak=0.f;}}
+            else {fastPeak=slowPeak=0.f;}
+                if(warmth>0.f){updateWarm(p[7]);warmActive=true;}else if(warmActive)resetWarm();}
             float delta[2][2]{};
             const float gain=cachedGain;
             const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
@@ -270,8 +291,13 @@ struct Engine {
                     if(legacyAnalog){const float root=std::sqrt(1.f+u*u);
                         const float oldRoot=sameDrive&&previousAnalogValid?previousAnalogRoot[b][c]:std::sqrt(1.f+v*v);
                         a=1.15f*(u+v)/(root+oldRoot);previousAnalogRoot[b][c]=root;}
-                    if(contour>0.f){const float alt=contourScale*contourAverage(x*contourDrive,previous[b][c]*contourDrive);
-                        const float blend=contour/p[6];a=legacyAnalog?a+blend*(alt-a):alt;}
+                    if(contour>0.f){
+                        const float warmBlend=warmth/contour;
+                        float alt=0.f;
+                        if(warmBlend<1.f)alt=contourScale*contourAverage(x*contourDrive,previous[b][c]*contourDrive);
+                        if(warmBlend>0.f){const float warm=warmScale[b]*contourAverage(x*warmDrive[b],previous[b][c]*warmDrive[b]);alt=warmBlend>=1.f?warm:alt+warmBlend*(warm-alt);}
+                        const float blend=contour/p[6];a=legacyAnalog?a+blend*(alt-a):alt;
+                    }
                     float d=0.f;
                     if(digital){const double f=digitalPrimitive(u);
                         const double old=sameDrive&&previousDigitalValid?previousDigital[b][c]:digitalPrimitive(v);
@@ -289,6 +315,20 @@ struct Engine {
                 const float coeff=target<env?attack:recovery;
                 env=target+(env-target)*coeff;
                 for(size_t c=0;c<channels;++c)delta[b==0?0:1][c]+=(shaped[c]*env*gain-band[b][c])*p[b]*transientMix;
+            }
+            if constexpr(Contour) if(warmth>0.f)for(size_t c=0;c<channels;++c){
+                const float low=warmLow2[c].low(warmLow[c].low(dry[c],warmLP),warmLP);
+                const float q=std::min(1.f,low*low*contourDrive*contourDrive);
+                const float even=q*(2.f-q);
+                const float centered=even-warmDC[c].low(even,warmHP);
+                // Even-order coloration is local to the fundamental region; never square broadband audio.
+                const float power=low*low;
+                auto& peak=warmPeak[c];peak=std::max(power,peak*warmPeakFall);
+                auto& mean=warmPower[c];mean=power+(mean-power)*warmRmsPole;
+                const float confidence=mean>1.e-8f?std::clamp((2.50f-peak/std::max(mean,1.e-8f))*2.5f,0.f,1.f):0.f;
+                auto& gate=warmGate[c];gate=confidence+(gate-confidence)*warmGatePole;
+                const float added=0.13f*contourScale*centered*warmth*transientMix*gate;
+                delta[0][c]+=p[0]*added;delta[1][c]+=p[1]*added;
             }
             previousDrive=p[7];previousDigitalValid=digital;previousAnalogValid=legacyAnalog;
             left[i]=dry[0]+p[4]*((1.f-p[5])*delta[0][0]+p[5]*delta[1][0]);

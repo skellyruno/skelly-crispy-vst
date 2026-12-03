@@ -122,12 +122,14 @@ namespace {
 // musical presets recall all controls and explicitly opt into the contour.
 constexpr const char* legacyIds[]={"drive","threshold","ratio","knee","makeup","analogMode"};
 constexpr float legacyPresets[3][6]={{2.5f,-24.f,2.5f,12.f,4.f,1.f},{4.f,-18.f,4.f,6.f,5.f,0.f},{7.f,-24.f,10.f,0.f,7.f,0.f}};
-constexpr const char* musicalIds[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode"};
-constexpr float musicalPresets[4][13]={
-    {50,10,34,12,65,1,1,2.3f,-19,2,12,1,1}, // Vocal Silk
-    {50,18,28,20,55,1,1,1.7f,-15,1.5f,12,0,1}, // Drum Punch
-    {50,12,55,20,65,1,1,3.2f,-18,2,12,0,1}, // 808 Warmth
-    {50,7,14,8,40,1,1,1.6f,-16,1.5f,12,0,1} // Mix Color
+constexpr const char* musicalIds[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode","warmthMode"};
+constexpr float musicalPresets[6][14]={
+    {50,10,34,12,65,1,1,2.3f,-19,2,12,1,1,0}, // Vocal Silk
+    {50,18,28,20,55,1,1,1.7f,-15,1.5f,12,0,1,0}, // Drum Punch
+    {50,12,55,20,65,1,1,3.2f,-18,2,12,0,1,0}, // 808 Warmth
+    {50,7,14,8,40,1,1,1.6f,-16,1.5f,12,0,1,0}, // Mix Color
+    {50,10,34,12,65,1,1,2.3f,-19,2,12,1,1,1}, // Vocal Velvet
+    {50,12,55,20,65,1,1,3.2f,-18,2,12,0,1,1} // 808 Ember
 };
 }
 
@@ -211,6 +213,9 @@ CrispAudioProcessorEditor::CrispAudioProcessorEditor (CrispAudioProcessor& p)
     presetMenu.addItem ("Drum Punch", 5);
     presetMenu.addItem ("808 Warmth", 6);
     presetMenu.addItem ("Mix Color", 7);
+    presetMenu.addSeparator();
+    presetMenu.addItem ("Vocal Velvet", 8);
+    presetMenu.addItem ("808 Ember", 9);
     presetMenu.setTextWhenNothingSelected ("Custom");
     presetMenu.setText("Custom",juce::dontSendNotification);
     presetMenu.setColour(juce::ComboBox::textColourId,juce::Colour(0xfff1f5f0));
@@ -240,6 +245,9 @@ CrispAudioProcessorEditor::CrispAudioProcessorEditor (CrispAudioProcessor& p)
     addAndMakeVisible(harmonicToggle);
     harmonicToggle.setTooltip("Alternative Analog harmonic contour with linked transient protection. Analog mode only.");
     harmonicAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"harmonicMode",harmonicToggle);
+    addAndMakeVisible(warmthToggle);
+    warmthToggle.setTooltip("Fundamental-focused even harmonics and reduced intermodulation. Requires Analog and Harmonic.");
+    warmthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"warmthMode",warmthToggle);
 
     const std::array<std::pair<juce::Slider*, juce::Label*>, 5> advKnobs = {
         std::pair { &driveKnob,  &driveLabel  },
@@ -308,9 +316,10 @@ void CrispAudioProcessorEditor::comboBoxChanged (juce::ComboBox* comboBoxThatHas
         auto apply=[this](const char* id,float value){auto* param=processorRef.apvts.getParameter(id);param->beginChangeGesture();param->setValueNotifyingHost(param->convertTo0to1(value));param->endChangeGesture();};
         if(preset>=1 && preset<=3){
             apply("harmonicMode",0.f);
+            apply("warmthMode",0.f);
             for(int i=0;i<6;++i)apply(legacyIds[i],legacyPresets[preset-1][i]);
-        } else if(preset>=4 && preset<=7){
-            for(int i=0;i<13;++i)apply(musicalIds[i],musicalPresets[preset-4][i]);
+        } else if(preset>=4 && preset<=9){
+            for(int i=0;i<14;++i)apply(musicalIds[i],musicalPresets[preset-4][i]);
         }
 
     }
@@ -349,6 +358,8 @@ void CrispAudioProcessorEditor::updateLayout()
     analogToggle.setVisible (adv);
     harmonicToggle.setVisible(adv);
     harmonicToggle.setEnabled(analogToggle.getToggleState());
+    warmthToggle.setVisible(adv);
+    warmthToggle.setEnabled(analogToggle.getToggleState() && harmonicToggle.getToggleState());
 
     int targetHeight = adv ? 510 : 366;
     if (getHeight() != targetHeight)
@@ -363,6 +374,7 @@ void CrispAudioProcessorEditor::timerCallback()
     if(shownMultiband!=multibandButton.getToggleState()) updateLayout();
     const bool analog=processorRef.apvts.getRawParameterValue("analogMode")->load()>.5f;
     harmonicToggle.setEnabled(analog);
+    warmthToggle.setEnabled(analog && processorRef.apvts.getRawParameterValue("harmonicMode")->load()>.5f);
     if(analog!=shownAnalog){shownAnalog=analog;repaint(174,330,212,34);}
     float next=juce::jmax(processorRef.consumeOutputPeak(),meter*.86f);
     if(next<.001f)next=0.f;
@@ -374,8 +386,8 @@ void CrispAudioProcessorEditor::timerCallback()
     if (visible && (animateWisp || changed)) repaint(0, 65, 560, 268);
     int match=0;
     auto equals=[this](const char* id,float v){return std::abs(processorRef.apvts.getRawParameterValue(id)->load()-v)<.051f;};
-    if(equals("harmonicMode",0.f))for(int p=0;p<3;++p){bool same=true;for(int i=0;i<6;++i)same &= equals(legacyIds[i],legacyPresets[p][i]);if(same)match=p+1;}
-    for(int p=0;p<4;++p){bool same=true;for(int i=0;i<13;++i)same &= equals(musicalIds[i],musicalPresets[p][i]);if(same)match=p+4;}
+    if(equals("harmonicMode",0.f)&&equals("warmthMode",0.f))for(int p=0;p<3;++p){bool same=true;for(int i=0;i<6;++i)same &= equals(legacyIds[i],legacyPresets[p][i]);if(same)match=p+1;}
+    for(int p=0;p<6;++p){bool same=true;for(int i=0;i<14;++i)same &= equals(musicalIds[i],musicalPresets[p][i]);if(same)match=p+4;}
     if(presetMenu.getSelectedId()!=match) { if(match==0) presetMenu.setText("Custom",juce::dontSendNotification); else presetMenu.setSelectedId(match,juce::dontSendNotification); }
 }
 
@@ -498,5 +510,5 @@ void CrispAudioProcessorEditor::resized()
     auto place=[](juce::Slider& s,juce::Label& l,int x,int y,int w,int h){s.setBounds(x,y,w,h);l.setBounds(x,y+h,w,16);};
     if(multibandButton.getToggleState()){place(lowKnob,lowLabel,34,116,112,83);place(midKnob,midLabel,34,222,112,83);place(highKnob,highLabel,414,116,112,83);place(mixKnob,mixLabel,414,222,112,83);}
     else{place(intensityKnob,intensityLabel,10,123,162,160);place(mixKnob,mixLabel,388,123,162,160);}
-    if(advancedButton.getToggleState()){harmonicToggle.setBounds(270,375,115,23);analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
+    if(advancedButton.getToggleState()){warmthToggle.setBounds(159,375,102,23);harmonicToggle.setBounds(270,375,115,23);analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
 }

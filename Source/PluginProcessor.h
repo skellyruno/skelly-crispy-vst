@@ -51,7 +51,7 @@ public:
 private:
     crispy::Engine engine;
     std::atomic<float> outputPeak { 0.f };
-    std::array<std::atomic<float>*,13> params{};
+    std::array<std::atomic<float>*,14> params{};
     crispy::Controls readControls() const noexcept;
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (CrispAudioProcessor)
