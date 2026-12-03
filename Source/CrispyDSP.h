@@ -73,9 +73,19 @@ struct Engine {
         const auto& tab=digitalTable();const double a=tab.f[i],b=tab.f[i+1],m=tab.slope[i]/64.,n=tab.slope[i+1]/64.;
         return a+t*(m+t*(3.*(b-a)-2.*m-n+t*(2.*(a-b)+m+n)));
     }
+    // Hermite interpolation of tanh using the existing primitive table slopes.
+    // Accurate in the small divided-difference branch without a per-sample libm tanh.
+    static double digitalSlope(double input) noexcept {
+        const double x=std::abs(input);
+        if(x<.125){const double q=x*x;return input*(1.+q*(-1./3.+q*(2./15.+q*(-17./315.+q*62./2835.))));}
+        if(x>=8.) return std::copysign(1.,input);
+        const double scaled=x*64.;const auto i=size_t(scaled);const double t=scaled-double(i);
+        const auto& tab=digitalTable();const double a=tab.slope[i],b=tab.slope[i+1],m=(1.-a*a)/64.,n=(1.-b*b)/64.;
+        return std::copysign(a+t*(m+t*(3.*(b-a)-2.*m-n+t*(2.*(a-b)+m+n))),input);
+    }
     static float digitalAverage(float u,float v,double fu,double fv) noexcept {
         const double d=double(u)-double(v);
-        if(std::abs(d)<.015){const double m=(double(u)+double(v))*.5;const double t=std::tanh(m);
+        if(std::abs(d)<.015){const double m=(double(u)+double(v))*.5;const double t=digitalSlope(m);
             return float(.9866*(t-t*(1.-t*t)*d*d/12.));}
         return float(.9866*(fu-fv)/d);
     }
