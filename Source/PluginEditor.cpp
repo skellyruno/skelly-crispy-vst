@@ -245,6 +245,9 @@ CrispAudioProcessorEditor::CrispAudioProcessorEditor (CrispAudioProcessor& p)
     addAndMakeVisible(harmonicToggle);
     harmonicToggle.setTooltip("Alternative Analog harmonic contour with linked transient protection. Analog mode only.");
     harmonicAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"harmonicMode",harmonicToggle);
+    addAndMakeVisible(refineToggle);
+    refineToggle.setTooltip("Adaptive low-order harmonics and slow stereo-linked RMS compensation. Requires Analog, Harmonic and Warm. Manual Makeup remains active.");
+    refineAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"refineMode",refineToggle);
     addAndMakeVisible(warmthToggle);
     warmthToggle.setTooltip("Fundamental-focused even harmonics and reduced intermodulation. Requires Analog and Harmonic.");
     warmthAttachment = std::make_unique<juce::AudioProcessorValueTreeState::ButtonAttachment>(processorRef.apvts,"warmthMode",warmthToggle);
@@ -314,6 +317,7 @@ void CrispAudioProcessorEditor::comboBoxChanged (juce::ComboBox* comboBoxThatHas
     {
         const int preset = presetMenu.getSelectedId();
         auto apply=[this](const char* id,float value){auto* param=processorRef.apvts.getParameter(id);param->beginChangeGesture();param->setValueNotifyingHost(param->convertTo0to1(value));param->endChangeGesture();};
+        if(preset>=1 && preset<=9)apply("refineMode",0.f);
         if(preset>=1 && preset<=3){
             apply("harmonicMode",0.f);
             apply("warmthMode",0.f);
@@ -358,6 +362,8 @@ void CrispAudioProcessorEditor::updateLayout()
     analogToggle.setVisible (adv);
     harmonicToggle.setVisible(adv);
     harmonicToggle.setEnabled(analogToggle.getToggleState());
+    refineToggle.setVisible(adv);
+    refineToggle.setEnabled(analogToggle.getToggleState() && harmonicToggle.getToggleState() && warmthToggle.getToggleState());
     warmthToggle.setVisible(adv);
     warmthToggle.setEnabled(analogToggle.getToggleState() && harmonicToggle.getToggleState());
 
@@ -375,6 +381,7 @@ void CrispAudioProcessorEditor::timerCallback()
     const bool analog=processorRef.apvts.getRawParameterValue("analogMode")->load()>.5f;
     harmonicToggle.setEnabled(analog);
     warmthToggle.setEnabled(analog && processorRef.apvts.getRawParameterValue("harmonicMode")->load()>.5f);
+    refineToggle.setEnabled(analog && processorRef.apvts.getRawParameterValue("harmonicMode")->load()>.5f && processorRef.apvts.getRawParameterValue("warmthMode")->load()>.5f);
     if(analog!=shownAnalog){shownAnalog=analog;repaint(174,330,212,34);}
     float next=juce::jmax(processorRef.consumeOutputPeak(),meter*.86f);
     if(next<.001f)next=0.f;
@@ -386,8 +393,8 @@ void CrispAudioProcessorEditor::timerCallback()
     if (visible && (animateWisp || changed)) repaint(0, 65, 560, 268);
     int match=0;
     auto equals=[this](const char* id,float v){return std::abs(processorRef.apvts.getRawParameterValue(id)->load()-v)<.051f;};
-    if(equals("harmonicMode",0.f)&&equals("warmthMode",0.f))for(int p=0;p<3;++p){bool same=true;for(int i=0;i<6;++i)same &= equals(legacyIds[i],legacyPresets[p][i]);if(same)match=p+1;}
-    for(int p=0;p<6;++p){bool same=true;for(int i=0;i<14;++i)same &= equals(musicalIds[i],musicalPresets[p][i]);if(same)match=p+4;}
+    if(equals("refineMode",0.f)&&equals("harmonicMode",0.f)&&equals("warmthMode",0.f))for(int p=0;p<3;++p){bool same=true;for(int i=0;i<6;++i)same &= equals(legacyIds[i],legacyPresets[p][i]);if(same)match=p+1;}
+    if(equals("refineMode",0.f))for(int p=0;p<6;++p){bool same=true;for(int i=0;i<14;++i)same &= equals(musicalIds[i],musicalPresets[p][i]);if(same)match=p+4;}
     if(presetMenu.getSelectedId()!=match) { if(match==0) presetMenu.setText("Custom",juce::dontSendNotification); else presetMenu.setSelectedId(match,juce::dontSendNotification); }
 }
 
@@ -493,7 +500,7 @@ void CrispAudioProcessorEditor::paint(juce::Graphics& g)
         text(label,{259,336,66,23},10,status,juce::Justification::centredLeft,true);
     }
     text("v"+juce::String(JucePlugin_VersionString),{505,336,41,22},8.8f,muted.withAlpha(.70f),juce::Justification::centredRight);
-    if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff14231e).withAlpha(.57f),juce::Colour(0xff0a1310).withAlpha(.76f));text("CHARACTER / DYNAMICS",{26,375,240,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(401,26,534);}
+    if(advancedButton.getToggleState()){panel({14,370,532,126},juce::Colour(0xff14231e).withAlpha(.57f),juce::Colour(0xff0a1310).withAlpha(.76f));text("DYNAMICS",{26,375,79,23},11,bone,juce::Justification::centredLeft,true);g.setColour(juce::Colour(0xff343d34));g.drawHorizontalLine(401,26,534);}
 }
 void CrispAudioProcessorEditor::resized()
 {
@@ -510,5 +517,5 @@ void CrispAudioProcessorEditor::resized()
     auto place=[](juce::Slider& s,juce::Label& l,int x,int y,int w,int h){s.setBounds(x,y,w,h);l.setBounds(x,y+h,w,16);};
     if(multibandButton.getToggleState()){place(lowKnob,lowLabel,34,116,112,83);place(midKnob,midLabel,34,222,112,83);place(highKnob,highLabel,414,116,112,83);place(mixKnob,mixLabel,414,222,112,83);}
     else{place(intensityKnob,intensityLabel,10,123,162,160);place(mixKnob,mixLabel,388,123,162,160);}
-    if(advancedButton.getToggleState()){warmthToggle.setBounds(159,375,102,23);harmonicToggle.setBounds(270,375,115,23);analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
+    if(advancedButton.getToggleState()){refineToggle.setBounds(110,375,88,23);warmthToggle.setBounds(202,375,82,23);harmonicToggle.setBounds(288,375,99,23);analogToggle.setBounds(391,375,143,23);juce::Slider* knobs[]={&driveKnob,&threshKnob,&ratioKnob,&kneeKnob,&makeupKnob};juce::Label* labels[]={&driveLabel,&threshLabel,&ratioLabel,&kneeLabel,&makeupLabel};for(int i=0;i<5;++i)place(*knobs[i],*labels[i],25+i*104,403,98,75);}
 }

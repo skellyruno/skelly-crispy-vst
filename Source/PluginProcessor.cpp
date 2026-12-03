@@ -72,6 +72,8 @@ CrispAudioProcessor::createParameterLayout()
         juce::ParameterID { "harmonicMode", 1 }, "Harmonic Contour", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "warmthMode", 1 }, "Warm Character", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "refineMode", 1 }, "Refine and Auto Level", false));
     return layout;
 }
 
@@ -84,7 +86,7 @@ CrispAudioProcessor::CrispAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "CrispState", createParameterLayout())
 {
-    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode","warmthMode"};
+    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode","warmthMode","refineMode"};
     for(size_t i=0;i<params.size();++i) params[i]=apvts.getRawParameterValue(ids[i]);
 }
 
@@ -109,7 +111,7 @@ crispy::Controls CrispAudioProcessor::readControls() const noexcept
 {
     auto get=[&](size_t i){return params[i]->load(std::memory_order_relaxed);};
     return {get(0)*.01f,get(1)*.01f,get(2)*.01f,get(3)*.01f,get(4)*.01f,
-            get(5),get(6),get(7),get(8),get(9),get(10),get(11),get(12),get(13)};
+            get(5),get(6),get(7),get(8),get(9),get(10),get(11),get(12),get(13),get(14)};
 }
 void CrispAudioProcessor::prepareToPlay(double sampleRate,int)
 {
@@ -147,7 +149,7 @@ void CrispAudioProcessor::setStateInformation (const void* data, int sizeInBytes
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
     {
         auto incoming=juce::ValueTree::fromXml (*xml);
-        for(const auto* id:{"harmonicMode","warmthMode"}){
+        for(const auto* id:{"harmonicMode","warmthMode","refineMode"}){
             if(!incoming.getChildWithProperty("id", id).isValid()){
                 auto current=apvts.copyState().getChildWithProperty("id", id).createCopy();
                 if(current.isValid()){current.setProperty("value",0.f,nullptr);incoming.addChild(current,-1,nullptr);}
