@@ -146,6 +146,12 @@ struct Engine {
         if(u<=-1.f && v<=-1.f)return -8.f/15.f;
         const double d=double(u)-double(v);
         if(std::abs(d)<1.e-5)return float(contourShape((double(u)+double(v))*.5));
+        // Inside the polynomial knee the divided difference factors exactly.
+        // Avoid two primitive evaluations and a divide on typical vocal samples.
+        if(std::abs(u)<=1.f && std::abs(v)<=1.f){
+            const double x=u,y=v,xx=x*x,yy=y*y;
+            return float((x+y)*(.5-(xx+yy)/6.+(xx*xx+xx*yy+yy*yy)/30.));
+        }
         return float((contourPrimitive(u)-contourPrimitive(v))/d);
     }
     void updateContour(float drive) noexcept {

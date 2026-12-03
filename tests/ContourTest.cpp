@@ -16,6 +16,19 @@ int main(){
         double integral=0;constexpr int N=512;for(int i=0;i<=N;++i){const double x=double(a)+(double(b)-a)*i/N;const double y=std::clamp(x,-1.,1.);const double f=y-2.*y*y*y/3.+y*y*y*y*y/5.;integral+=(i==0||i==N?1:(i%2?4:2))*f;}integral/=3.*N;
         maxError=std::max(maxError,std::abs(integral-Engine::contourAverage(a,b)));}
     check(maxError<1.e-6,"analytic contour integration");
+    // Factorization must match the previous double-precision primitive path,
+    // including opposite sign, close, knee-boundary and subnormal inputs.
+    for(int i=0;i<200000;++i){
+        float a=u(rng)*.2f,b=u(rng)*.2f;
+        if(i%7==0)b=-a;
+        if(i%11==0)b=a+1.e-5f;
+        if(i%13==0)a=(i%2?1.f:-1.f);
+        if(i%17==0){a*=1.e-20f;b*=1.e-20f;}
+        double d=double(a)-double(b);
+        float reference=std::abs(d)<1.e-5?float(Engine::contourShape((double(a)+double(b))*.5)):
+            float((Engine::contourPrimitive(a)-Engine::contourPrimitive(b))/d);
+        check(std::abs(reference-Engine::contourAverage(a,b))<1.e-7f,"factored contour equivalence");
+    }
     double minImprove=1.e9,maxH3=0;
     for(int f:{3907,5303,7103})for(float drive:{2.f,3.f,5.f}){
         constexpr int N=48000;double alias[2]{},h3[2]{};Engine e;e.updateContour(drive);
