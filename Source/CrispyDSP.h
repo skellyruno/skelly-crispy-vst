@@ -13,6 +13,7 @@ namespace crispy {
 struct Controls {
     float intensity=.5f, low=.5f, mid=.5f, high=.5f, mix=1.f;
     float multiband=0.f, analog=1.f, drive=3.f, threshold=-24.f, ratio=2.5f, knee=12.f, makeup=5.f;
+    float harmonic=0.f; // opt-in; legacy state and default remain original
 };
 struct Ramp {
     float current=0, target=0, step=0; int remaining=0, length=1;
@@ -26,6 +27,9 @@ struct Split {
 };
 struct Engine {
     std::array<Ramp,12> ramps{};
+    Ramp harmonicRamp{};
+    float contourDrive=0.f,contourScale=0.f,contourCachedDrive=-1.f;
+    float fastPeak=0.f,slowPeak=0.f,fastFall=0.f,slowRise=0.f,slowFall=0.f;
     std::array<Split,2> splitLow{},splitHigh{};
     std::array<std::array<float,2>,4> previous{};
     std::array<std::array<double,2>,4> previousDigital{};
@@ -45,12 +49,15 @@ struct Engine {
         auto coef=[&](double hz){auto g=std::tan(3.141592653589793*std::min(hz,.45*sampleRate)/sampleRate); return float(g/(1+g));};
         auto pole=[&](double ms){return float(std::exp(-1.0/(sampleRate*ms*.001)));};
         aLow=coef(200); aHigh=coef(4000); attack=pole(5); releaseFast=pole(55); releaseSlow=pole(150);
+        fastFall=pole(12);slowRise=pole(22);slowFall=pole(90);fastPeak=slowPeak=0.f;contourCachedDrive=-1.f;
+        harmonicRamp.reset(harmonicValue(c),int(sampleRate*.020));
         splitLow={}; splitHigh={}; previous={}; previousDigital={}; previousAnalogRoot={}; previousDrive=-1.f; previousDigitalValid=false;previousAnalogValid=false; envelope.fill(1.f);
         cachedMakeup=-1.f; cachedThreshold=1.f; cachedKnee=-1.f;
         (void) digitalTable(); // immutable lookup is initialized off the audio thread
         auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].reset(v[i],int(sampleRate*.020));
     }
-    void set(const Controls& c) noexcept { auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].set(v[i]); }
+    static float harmonicValue(const Controls& c) noexcept {return std::isfinite(c.harmonic)?std::clamp(c.harmonic,0.f,1.f):0.f;}
+    void set(const Controls& c) noexcept { auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].set(v[i]); harmonicRamp.set(harmonicValue(c)); }
     static float shape(float x,float a) noexcept {
         if(a>=1.f) return 1.15f*x/std::sqrt(1.f+x*x);
         if(a<=0.f) return .9866f*std::tanh(x);
@@ -104,6 +111,36 @@ struct Engine {
         const float d=analog<1.f?digitalAverage(u,v,digitalPrimitive(u),digitalPrimitive(v)):0.f;
         return analog*a+(1.f-analog)*d+.5f*(x-old);
     }
+    // Bounded C2 quintic transfer: derivative (1-u^2)^2 in [-1,1],
+    // zero outside. Its analytic primitive enables ADAA without oversampling.
+    static double contourShape(double u) noexcept {
+        const double x=std::clamp(u,-1.,1.),q=x*x;
+        return x*(1.+q*(-2./3.+q/5.));
+    }
+    static double contourPrimitive(double u) noexcept {
+        const double a=std::abs(u),x=std::min(a,1.),q=x*x;
+        return q*(.5+q*(-1./6.+q/30.))+(8./15.)*std::max(0.,a-1.);
+    }
+    static float contourAverage(float u,float v) noexcept {
+        if(u>=1.f && v>=1.f)return 8.f/15.f;
+        if(u<=-1.f && v<=-1.f)return -8.f/15.f;
+        const double d=double(u)-double(v);
+        if(std::abs(d)<1.e-5)return float(contourShape((double(u)+double(v))*.5));
+        return float((contourPrimitive(u)-contourPrimitive(v))/d);
+    }
+    void updateContour(float drive) noexcept {
+        if(std::abs(drive-contourCachedDrive)<=0.f)return;
+        contourCachedDrive=drive;
+        contourDrive=.9f*std::sqrt(drive)+.065f*drive-.18f;
+        // Calibrate nominal .6 input against the legacy Analog curve.
+        const float u=.6f*drive;
+        contourScale=1.15f*u/std::sqrt(1.f+u*u)/float(contourShape(.6*contourDrive));
+    }
+    float protectTransient(float peak) noexcept {
+        fastPeak=peak>fastPeak?peak:peak+(fastPeak-peak)*fastFall;
+        slowPeak=fastPeak+(slowPeak-fastPeak)*(fastPeak>slowPeak?slowRise:slowFall);
+        return 1.f-.5f*std::clamp((fastPeak-slowPeak)/std::max(fastPeak,.02f),0.f,1.f);
+    }
     static float reduction(float db,float threshold,float ratio,float knee) noexcept {
         const float slope=1.f-1.f/std::max(1.f,ratio), over=db-threshold;
         if(knee>0.001f && std::abs(over)<knee*.5f) {float d=over+knee*.5f;return slope*d*d/(2.f*knee);}
@@ -111,18 +148,25 @@ struct Engine {
     }
     void process(float* left,float* right,int n) noexcept {
         if(n<=0) return;
-        const bool stable=std::all_of(ramps.begin(),ramps.end(),[](const Ramp& r){return r.remaining==0;});
-        if(right) dispatch<2>(left,right,n,stable);
-        else dispatch<1>(left,right,n,stable);
+        const bool stable=harmonicRamp.remaining==0 && std::all_of(ramps.begin(),ramps.end(),[](const Ramp& r){return r.remaining==0;});
+        const bool useContour=harmonicRamp.remaining>0 || harmonicRamp.current>0.f;
+        if(useContour){
+            if(right) dispatch<2,true>(left,right,n,stable);
+            else dispatch<1,true>(left,right,n,stable);
+        } else {
+            fastPeak=slowPeak=0.f;
+            if(right) dispatch<2,false>(left,right,n,stable);
+            else dispatch<1,false>(left,right,n,stable);
+        }
     }
-    template<size_t Channels> void dispatch(float* left,float* right,int n,bool stable) noexcept {
+    template<size_t Channels,bool Contour> void dispatch(float* left,float* right,int n,bool stable) noexcept {
         if(ramps[6].remaining==0 && ramps[6].current>=1.f) {
-            if(stable) processImpl<1,Channels,true>(left,right,n);
-            else processImpl<1,Channels,false>(left,right,n);
+            if(stable) processImpl<1,Channels,true,Contour>(left,right,n);
+            else processImpl<1,Channels,false,Contour>(left,right,n);
         } else if(ramps[6].remaining==0 && ramps[6].current<=0.f) {
-            if(stable) processImpl<0,Channels,true>(left,right,n);
-            else processImpl<0,Channels,false>(left,right,n);
-        } else processImpl<-1,Channels,false>(left,right,n);
+            if(stable) processImpl<0,Channels,true,Contour>(left,right,n);
+            else processImpl<0,Channels,false,Contour>(left,right,n);
+        } else processImpl<-1,Channels,false,Contour>(left,right,n);
     }
     void updateGain(const std::array<float,12>& p) noexcept {
         if(std::abs(p[11]-cachedMakeup)>0.f){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
@@ -187,7 +231,7 @@ struct Engine {
         }
 #endif
     }
-    template<int Mode,size_t channels,bool Stable> void processImpl(float* left,float* right,int n) noexcept {
+    template<int Mode,size_t channels,bool Stable,bool Contour=true> void processImpl(float* left,float* right,int n) noexcept {
         std::array<float,12> p{};
         if constexpr(Stable) {
             for(size_t j=0;j<p.size();++j)p[j]=ramps[j].current;
@@ -207,10 +251,15 @@ struct Engine {
                 const float m=splitHigh[c].low(rest,aHigh);
                 band[0][c]=rest; band[1][c]=l; band[2][c]=m; band[3][c]=rest-m;
             }
+            const float contour=Contour?(Stable?harmonicRamp.current:harmonicRamp.next())*p[6]:0.f;
+            float transientMix=1.f;
+            if constexpr(Contour) {if(contour>0.f){updateContour(p[7]);transientMix=1.f-contour*(1.f-protectTransient(std::max(std::abs(dry[0]),std::abs(dry[1]))));}
+            else {fastPeak=slowPeak=0.f;}}
             float delta[2][2]{};
             const float gain=cachedGain;
             const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
             const bool digital=Mode==0 || (Mode<0 && p[6]<1.f), analog=Mode==1 || (Mode<0 && p[6]>0.f);
+            const bool legacyAnalog=analog && contour<p[6];
             float allShaped[4][2]{},peaks[4]{},targets[4]{};
             for(size_t b=0;b<4;++b){
                 auto& shaped=allShaped[b];float peak=0;
@@ -218,9 +267,11 @@ struct Engine {
                     const float x=band[b][c];
                     const float u=x*p[7],v=previous[b][c]*p[7];
                     float a=0.f;
-                    if(analog){const float root=std::sqrt(1.f+u*u);
+                    if(legacyAnalog){const float root=std::sqrt(1.f+u*u);
                         const float oldRoot=sameDrive&&previousAnalogValid?previousAnalogRoot[b][c]:std::sqrt(1.f+v*v);
                         a=1.15f*(u+v)/(root+oldRoot);previousAnalogRoot[b][c]=root;}
+                    if(contour>0.f){const float alt=contourScale*contourAverage(x*contourDrive,previous[b][c]*contourDrive);
+                        const float blend=contour/p[6];a=legacyAnalog?a+blend*(alt-a):alt;}
                     float d=0.f;
                     if(digital){const double f=digitalPrimitive(u);
                         const double old=sameDrive&&previousDigitalValid?previousDigital[b][c]:digitalPrimitive(v);
@@ -237,9 +288,9 @@ struct Engine {
                 const float recovery=releaseFast+(releaseSlow-releaseFast)*p[6]*std::clamp((1.f-env)*2.f,0.f,1.f);
                 const float coeff=target<env?attack:recovery;
                 env=target+(env-target)*coeff;
-                for(size_t c=0;c<channels;++c)delta[b==0?0:1][c]+=(shaped[c]*env*gain-band[b][c])*p[b];
+                for(size_t c=0;c<channels;++c)delta[b==0?0:1][c]+=(shaped[c]*env*gain-band[b][c])*p[b]*transientMix;
             }
-            previousDrive=p[7];previousDigitalValid=digital;previousAnalogValid=analog;
+            previousDrive=p[7];previousDigitalValid=digital;previousAnalogValid=legacyAnalog;
             left[i]=dry[0]+p[4]*((1.f-p[5])*delta[0][0]+p[5]*delta[1][0]);
             if constexpr(channels==2)right[i]=dry[1]+p[4]*((1.f-p[5])*delta[0][1]+p[5]*delta[1][1]);
         }

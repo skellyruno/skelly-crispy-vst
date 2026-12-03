@@ -68,6 +68,8 @@ CrispAudioProcessor::createParameterLayout()
         juce::ParameterID { ParamID::makeup, 1 }, "Makeup",
         juce::NormalisableRange<float> (0.0f, 12.0f, 0.1f), 5.0f));
 
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "harmonicMode", 1 }, "Harmonic Contour", false));
     return layout;
 }
 
@@ -80,7 +82,7 @@ CrispAudioProcessor::CrispAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       apvts (*this, nullptr, "CrispState", createParameterLayout())
 {
-    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup"};
+    const char* ids[]={"intensity","intensityLow","intensityMid","intensityHigh","mix","multiband","analogMode","drive","threshold","ratio","knee","makeup","harmonicMode"};
     for(size_t i=0;i<params.size();++i) params[i]=apvts.getRawParameterValue(ids[i]);
 }
 
@@ -105,7 +107,7 @@ crispy::Controls CrispAudioProcessor::readControls() const noexcept
 {
     auto get=[&](size_t i){return params[i]->load(std::memory_order_relaxed);};
     return {get(0)*.01f,get(1)*.01f,get(2)*.01f,get(3)*.01f,get(4)*.01f,
-            get(5),get(6),get(7),get(8),get(9),get(10),get(11)};
+            get(5),get(6),get(7),get(8),get(9),get(10),get(11),get(12)};
 }
 void CrispAudioProcessor::prepareToPlay(double sampleRate,int)
 {
@@ -141,7 +143,14 @@ void CrispAudioProcessor::setStateInformation (const void* data, int sizeInBytes
 {
     std::unique_ptr<juce::XmlElement> xml (getXmlFromBinary (data, sizeInBytes));
     if (xml != nullptr && xml->hasTagName (apvts.state.getType()))
-        apvts.replaceState (juce::ValueTree::fromXml (*xml));
+    {
+        auto incoming=juce::ValueTree::fromXml (*xml);
+        if(!incoming.getChildWithProperty("id", "harmonicMode").isValid()){
+            auto current=apvts.copyState().getChildWithProperty("id", "harmonicMode").createCopy();
+            if(current.isValid()){current.setProperty("value",0.f,nullptr);incoming.addChild(current,-1,nullptr);}
+        }
+        apvts.replaceState(incoming);
+    }
 }
 
 // =============================================================================
