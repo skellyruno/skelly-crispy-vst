@@ -2,6 +2,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#if !defined(CRISPY_FORCE_SCALAR_GAIN) && (defined(__SSE2__) || defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2))
+#include <emmintrin.h>
+#define CRISPY_SSE2_GAIN 1
+#endif
 
 // Zero reported latency, no heap allocation. The nonlinear residual is
 // antiderivative-averaged; the linear signal remains at the original sample.
@@ -112,17 +116,76 @@ struct Engine {
         else dispatch<1>(left,right,n,stable);
     }
     template<size_t Channels> void dispatch(float* left,float* right,int n,bool stable) noexcept {
-        if(ramps[6].remaining==0 && ramps[6].current==1.f) {
+        if(ramps[6].remaining==0 && ramps[6].current>=1.f) {
             if(stable) processImpl<1,Channels,true>(left,right,n);
             else processImpl<1,Channels,false>(left,right,n);
-        } else if(ramps[6].remaining==0 && ramps[6].current==0.f) {
+        } else if(ramps[6].remaining==0 && ramps[6].current<=0.f) {
             if(stable) processImpl<0,Channels,true>(left,right,n);
             else processImpl<0,Channels,false>(left,right,n);
         } else processImpl<-1,Channels,false>(left,right,n);
     }
     void updateGain(const std::array<float,12>& p) noexcept {
-        if(p[11]!=cachedMakeup){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
-        if(p[8]!=cachedThreshold || p[10]!=cachedKnee){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);upperKnee=std::pow(10.f,(p[8]+.5f*p[10])*.05f);thresholdLinear=std::pow(10.f,p[8]*.05f);}
+        if(std::abs(p[11]-cachedMakeup)>0.f){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
+        if(std::abs(p[8]-cachedThreshold)>0.f || std::abs(p[10]-cachedKnee)>0.f){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);upperKnee=std::pow(10.f,(p[8]+.5f*p[10])*.05f);thresholdLinear=std::pow(10.f,p[8]*.05f);}
+    }
+    // All four linked-band detectors share the same gain-curve parameters.
+    // SSE2 computes the dB curve in parallel. The log2 approximation uses
+    // range reduction to [sqrt(1/2),sqrt(2)] and the convergent atanh series;
+    // exp2 uses a nearest-integer exponent plus a seventh-order polynomial.
+    // All arguments are bounded normal floats (peak is floored before log).
+#if defined(CRISPY_SSE2_GAIN)
+    static __m128 choose(__m128 mask,__m128 yes,__m128 no) noexcept {
+        return _mm_or_ps(_mm_and_ps(mask,yes),_mm_andnot_ps(mask,no));
+    }
+    static __m128 log2Positive(__m128 x) noexcept {
+        const __m128 one=_mm_set1_ps(1.f);
+        const auto bits=_mm_castps_si128(x);
+        const auto exponent=_mm_sub_epi32(_mm_srli_epi32(bits,23),_mm_set1_epi32(127));
+        __m128 m=_mm_castsi128_ps(_mm_or_si128(_mm_and_si128(bits,_mm_set1_epi32(0x007fffff)),_mm_set1_epi32(0x3f800000)));
+        const auto high=_mm_cmpgt_ps(m,_mm_set1_ps(1.41421356237f));
+        m=choose(high,_mm_mul_ps(m,_mm_set1_ps(.5f)),m);
+        const auto e=_mm_add_ps(_mm_cvtepi32_ps(exponent),_mm_and_ps(high,one));
+        const auto z=_mm_div_ps(_mm_sub_ps(m,one),_mm_add_ps(m,one));
+        const auto q=_mm_mul_ps(z,z);
+        auto p=_mm_set1_ps(1.f/9.f);
+        for(float c:{1.f/7.f,1.f/5.f,1.f/3.f,1.f}) p=_mm_add_ps(_mm_set1_ps(c),_mm_mul_ps(q,p));
+        return _mm_add_ps(e,_mm_mul_ps(_mm_mul_ps(_mm_set1_ps(2.88539008178f),z),p));
+    }
+    static __m128 exp2Bounded(__m128 x) noexcept {
+        // Explicit round-to-nearest with truncation, independent of MXCSR rounding mode.
+        const auto negative=_mm_cmplt_ps(x,_mm_setzero_ps());
+        const auto e=_mm_cvttps_epi32(_mm_add_ps(x,choose(negative,_mm_set1_ps(-.5f),_mm_set1_ps(.5f))));
+        const auto f=_mm_mul_ps(_mm_sub_ps(x,_mm_cvtepi32_ps(e)),_mm_set1_ps(.6931471805599453f));
+        auto p=_mm_set1_ps(1.f/5040.f);
+        for(float c:{1.f/720.f,1.f/120.f,1.f/24.f,1.f/6.f,.5f,1.f,1.f}) p=_mm_add_ps(_mm_set1_ps(c),_mm_mul_ps(f,p));
+        return _mm_mul_ps(p,_mm_castsi128_ps(_mm_slli_epi32(_mm_add_epi32(e,_mm_set1_epi32(127)),23)));
+    }
+#endif
+    void computeTargets(const float* peaks,float* targets,const std::array<float,12>& p) const noexcept {
+#if defined(CRISPY_SSE2_GAIN)
+        const __m128 one=_mm_set1_ps(1.f),zero=_mm_setzero_ps();
+        const auto peak=_mm_loadu_ps(peaks);
+        const auto active=_mm_cmpgt_ps(peak,_mm_set1_ps(lowerKnee));
+        if(p[9]<=1.f || _mm_movemask_ps(active)==0){_mm_storeu_ps(targets,one);return;}
+        const auto db=_mm_mul_ps(log2Positive(_mm_max_ps(peak,_mm_set1_ps(1.e-9f))),_mm_set1_ps(6.020599913279624f));
+        const auto over=_mm_sub_ps(db,_mm_set1_ps(p[8]));
+        auto reductionDb=_mm_max_ps(over,zero);
+        if(p[10]>.001f){
+            const auto half=_mm_set1_ps(.5f*p[10]);
+            const auto kneeMask=_mm_and_ps(_mm_cmpgt_ps(over,_mm_sub_ps(zero,half)),_mm_cmplt_ps(over,half));
+            const auto d=_mm_add_ps(over,half);
+            reductionDb=choose(kneeMask,_mm_mul_ps(_mm_mul_ps(d,d),_mm_set1_ps(.5f/p[10])),reductionDb);
+        }
+        const auto target=exp2Bounded(_mm_mul_ps(reductionDb,_mm_set1_ps(-.1660964047443681f*(1.f-1.f/p[9]))));
+        _mm_storeu_ps(targets,choose(active,target,one));
+#else
+        for(size_t b=0;b<4;++b){const float peak=peaks[b];targets[b]=1.f;
+            if(peak>lowerKnee && p[9]>1.f){
+                if(peak>=upperKnee || p[10]<=.001f) targets[b]=std::min(1.f,std::pow(thresholdLinear/peak,1.f-1.f/p[9]));
+                else targets[b]=std::pow(10.f,-.05f*reduction(20.f*std::log10(peak),p[8],p[9],p[10]));
+            }
+        }
+#endif
     }
     template<int Mode,size_t channels,bool Stable> void processImpl(float* left,float* right,int n) noexcept {
         std::array<float,12> p{};
@@ -148,8 +211,9 @@ struct Engine {
             const float gain=cachedGain;
             const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
             const bool digital=Mode==0 || (Mode<0 && p[6]<1.f), analog=Mode==1 || (Mode<0 && p[6]>0.f);
+            float allShaped[4][2]{},peaks[4]{},targets[4]{};
             for(size_t b=0;b<4;++b){
-                float shaped[2]{},peak=0;
+                auto& shaped=allShaped[b];float peak=0;
                 for(size_t c=0;c<channels;++c){
                     const float x=band[b][c];
                     const float u=x*p[7],v=previous[b][c]*p[7];
@@ -164,14 +228,11 @@ struct Engine {
                     shaped[c]=(digital?(analog?p[6]*a+(1.f-p[6])*d:d):a)+.5f*(x-previous[b][c]);previous[b][c]=x;
                     peak=std::max(peak,std::abs(shaped[c]));
                 }
-                float target=1.f;
-                if(peak>lowerKnee && p[9]>1.f){
-                    // Above the knee the dB-domain transfer simplifies to a
-                    // linear amplitude power law (one transcendental, not two).
-                    if(peak>=upperKnee || p[10]<=.001f)
-                        target=std::pow(thresholdLinear/peak,1.f-1.f/p[9]);
-                    else {const float db=20.f*std::log10(peak);target=std::pow(10.f,-.05f*reduction(db,p[8],p[9],p[10]));}
-                }
+                peaks[b]=peak;
+            }
+            computeTargets(peaks,targets,p);
+            for(size_t b=0;b<4;++b){
+                const float target=targets[b];const auto& shaped=allShaped[b];
                 auto& env=envelope[b];
                 const float recovery=releaseFast+(releaseSlow-releaseFast)*p[6]*std::clamp((1.f-env)*2.f,0.f,1.f);
                 const float coeff=target<env?attack:recovery;
@@ -185,3 +246,7 @@ struct Engine {
     }
 };
 }
+
+#if defined(CRISPY_SSE2_GAIN)
+#undef CRISPY_SSE2_GAIN
+#endif

@@ -14,6 +14,7 @@ public:
     // ── Lifecycle ─────────────────────────────────────────────────────────────
     void prepareToPlay (double sampleRate, int samplesPerBlock) override;
     void releaseResources() override;
+    using juce::AudioProcessor::processBlock;
     void processBlock (juce::AudioBuffer<float>&, juce::MidiBuffer&) override;
 
     // ── Bus layout ────────────────────────────────────────────────────────────
