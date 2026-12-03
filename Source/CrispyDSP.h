@@ -55,13 +55,17 @@ struct Engine {
     // Hermite interpolation of the even log(cosh) antiderivative. Double
     // precision prevents cancellation on quiet inputs; analytic tails avoid
     // clipping the drive range. The immutable table is initialized in prepare.
+    struct Cubic { double a,b,c,d; double eval(double t) const noexcept {return a+t*(b+t*(c+t*d));} };
     struct DigitalTable {
-        std::array<double,513> f{}, slope{};
+        std::array<Cubic,512> primitive{}, slope{};
         DigitalTable() noexcept {
-            for(size_t i=0;i<f.size();++i){const double x=double(i)/64.;
-                f[i]=x+std::log1p(std::exp(-2.*x))-0.6931471805599453094;
-                slope[i]=std::tanh(x);}
-            f[0]=0.;
+            const auto hermite=[](double a,double b,double m,double n){return Cubic{a,m,3.*(b-a)-2.*m-n,2.*(a-b)+m+n};};
+            const auto f=[](double x){return x+std::log1p(std::exp(-2.*x))-0.6931471805599453094;};
+            for(size_t i=0;i<primitive.size();++i){const double x=double(i)/64., y=double(i+1)/64.;
+                const double a=std::tanh(x),b=std::tanh(y);
+                primitive[i]=hermite(i==0?0.:f(x),f(y),a/64.,b/64.);
+                slope[i]=hermite(a,b,(1.-a*a)/64.,(1.-b*b)/64.);
+            }
         }
     };
     static const DigitalTable& digitalTable() noexcept {static const DigitalTable table;return table;}
@@ -70,8 +74,7 @@ struct Engine {
         if(x<.125){const double q=x*x;return q*(.5+q*(-1./12.+q*(1./45.+q*(-17./2520.+q*31./14175.))));}
         if(x>=8.) return x+std::log1p(std::exp(-2.*x))-0.6931471805599453094;
         const double scaled=x*64.;const auto i=size_t(scaled);const double t=scaled-double(i);
-        const auto& tab=digitalTable();const double a=tab.f[i],b=tab.f[i+1],m=tab.slope[i]/64.,n=tab.slope[i+1]/64.;
-        return a+t*(m+t*(3.*(b-a)-2.*m-n+t*(2.*(a-b)+m+n)));
+        return digitalTable().primitive[i].eval(t);
     }
     // Hermite interpolation of tanh using the existing primitive table slopes.
     // Accurate in the small divided-difference branch without a per-sample libm tanh.
@@ -80,8 +83,7 @@ struct Engine {
         if(x<.125){const double q=x*x;return input*(1.+q*(-1./3.+q*(2./15.+q*(-17./315.+q*62./2835.))));}
         if(x>=8.) return std::copysign(1.,input);
         const double scaled=x*64.;const auto i=size_t(scaled);const double t=scaled-double(i);
-        const auto& tab=digitalTable();const double a=tab.slope[i],b=tab.slope[i+1],m=(1.-a*a)/64.,n=(1.-b*b)/64.;
-        return std::copysign(a+t*(m+t*(3.*(b-a)-2.*m-n+t*(2.*(a-b)+m+n))),input);
+        return std::copysign(digitalTable().slope[i].eval(t),input);
     }
     static float digitalAverage(float u,float v,double fu,double fv) noexcept {
         const double d=double(u)-double(v);
@@ -104,15 +106,36 @@ struct Engine {
         return slope*std::max(0.f,over);
     }
     void process(float* left,float* right,int n) noexcept {
-        if(ramps[6].remaining==0 && ramps[6].current==1.f) processImpl<1>(left,right,n);
-        else if(ramps[6].remaining==0 && ramps[6].current==0.f) processImpl<0>(left,right,n);
-        else processImpl<-1>(left,right,n);
+        if(n<=0) return;
+        const bool stable=std::all_of(ramps.begin(),ramps.end(),[](const Ramp& r){return r.remaining==0;});
+        if(right) dispatch<2>(left,right,n,stable);
+        else dispatch<1>(left,right,n,stable);
     }
-    template<int Mode> void processImpl(float* left,float* right,int n) noexcept {
-        const size_t channels=right?2u:1u;
+    template<size_t Channels> void dispatch(float* left,float* right,int n,bool stable) noexcept {
+        if(ramps[6].remaining==0 && ramps[6].current==1.f) {
+            if(stable) processImpl<1,Channels,true>(left,right,n);
+            else processImpl<1,Channels,false>(left,right,n);
+        } else if(ramps[6].remaining==0 && ramps[6].current==0.f) {
+            if(stable) processImpl<0,Channels,true>(left,right,n);
+            else processImpl<0,Channels,false>(left,right,n);
+        } else processImpl<-1,Channels,false>(left,right,n);
+    }
+    void updateGain(const std::array<float,12>& p) noexcept {
+        if(p[11]!=cachedMakeup){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
+        if(p[8]!=cachedThreshold || p[10]!=cachedKnee){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);upperKnee=std::pow(10.f,(p[8]+.5f*p[10])*.05f);thresholdLinear=std::pow(10.f,p[8]*.05f);}
+    }
+    template<int Mode,size_t channels,bool Stable> void processImpl(float* left,float* right,int n) noexcept {
+        std::array<float,12> p{};
+        if constexpr(Stable) {
+            for(size_t j=0;j<p.size();++j)p[j]=ramps[j].current;
+            updateGain(p);
+        }
         for(int i=0;i<n;++i){
-            std::array<float,12> p; for(size_t j=0;j<p.size();++j)p[j]=ramps[j].next();
-            float dry[2]={left[i],right?right[i]:0.f};
+            if constexpr(!Stable) {
+                for(size_t j=0;j<p.size();++j)p[j]=ramps[j].next();
+                updateGain(p);
+            }
+            float dry[2]={left[i],channels==2?right[i]:0.f};
             float band[4][2]{};
             for(size_t c=0;c<channels;++c){
                 if(!std::isfinite(dry[c])) dry[c]=0;
@@ -122,9 +145,7 @@ struct Engine {
                 band[0][c]=rest; band[1][c]=l; band[2][c]=m; band[3][c]=rest-m;
             }
             float delta[2][2]{};
-            if(std::abs(p[11]-cachedMakeup)>0.f){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
             const float gain=cachedGain;
-            if(std::abs(p[8]-cachedThreshold)>0.f || std::abs(p[10]-cachedKnee)>0.f){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);upperKnee=std::pow(10.f,(p[8]+.5f*p[10])*.05f);thresholdLinear=std::pow(10.f,p[8]*.05f);}
             const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
             const bool digital=Mode==0 || (Mode<0 && p[6]<1.f), analog=Mode==1 || (Mode<0 && p[6]>0.f);
             for(size_t b=0;b<4;++b){
@@ -159,7 +180,7 @@ struct Engine {
             }
             previousDrive=p[7];previousDigitalValid=digital;previousAnalogValid=analog;
             left[i]=dry[0]+p[4]*((1.f-p[5])*delta[0][0]+p[5]*delta[1][0]);
-            if(right)right[i]=dry[1]+p[4]*((1.f-p[5])*delta[0][1]+p[5]*delta[1][1]);
+            if constexpr(channels==2)right[i]=dry[1]+p[4]*((1.f-p[5])*delta[0][1]+p[5]*delta[1][1]);
         }
     }
 };
