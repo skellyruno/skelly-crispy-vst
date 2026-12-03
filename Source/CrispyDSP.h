@@ -24,19 +24,26 @@ struct Engine {
     std::array<Ramp,12> ramps{};
     std::array<Split,2> splitLow{},splitHigh{};
     std::array<std::array<float,2>,4> previous{};
+    std::array<std::array<double,2>,4> previousDigital{};
+    std::array<std::array<float,2>,4> previousAnalogRoot{};
+    float previousDrive = -1.f;
+    bool previousDigitalValid = false, previousAnalogValid = false;
     std::array<float,4> envelope{1,1,1,1};
     float aLow=0,aHigh=0,attack=0,releaseFast=0,releaseSlow=0;
     float cachedMakeup=-1.f,cachedGain=1.f,cachedThreshold=1.f,cachedKnee=-1.f,lowerKnee=0.f;
     static std::array<float,12> values(const Controls& c) noexcept {
-        return {c.intensity,c.low,c.mid,c.high,c.mix,c.multiband,c.analog,c.drive,c.threshold,c.ratio,c.knee,c.makeup};
+        auto safe=[](float x,float lo,float hi,float fallback){return std::isfinite(x)?std::clamp(x,lo,hi):fallback;};
+        return {safe(c.intensity,0,1,.5f),safe(c.low,0,1,.5f),safe(c.mid,0,1,.5f),safe(c.high,0,1,.5f),safe(c.mix,0,1,1),
+            safe(c.multiband,0,1,0),safe(c.analog,0,1,1),safe(c.drive,1,10,3),safe(c.threshold,-48,0,-24),safe(c.ratio,1,20,2.5f),safe(c.knee,0,24,12),safe(c.makeup,0,12,5)};
     }
     void prepare(double sampleRate,const Controls& c) noexcept {
-        sampleRate=std::max(8000.0,sampleRate);
+        sampleRate=std::isfinite(sampleRate)?std::clamp(sampleRate,8000.0,768000.0):48000.0;
         auto coef=[&](double hz){auto g=std::tan(3.141592653589793*std::min(hz,.45*sampleRate)/sampleRate); return float(g/(1+g));};
         auto pole=[&](double ms){return float(std::exp(-1.0/(sampleRate*ms*.001)));};
         aLow=coef(200); aHigh=coef(4000); attack=pole(5); releaseFast=pole(55); releaseSlow=pole(150);
-        splitLow={}; splitHigh={}; previous={}; envelope.fill(1.f);
+        splitLow={}; splitHigh={}; previous={}; previousDigital={}; previousAnalogRoot={}; previousDrive=-1.f; previousDigitalValid=false;previousAnalogValid=false; envelope.fill(1.f);
         cachedMakeup=-1.f; cachedThreshold=1.f; cachedKnee=-1.f;
+        (void) digitalTable(); // immutable lookup is initialized off the audio thread
         auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].reset(v[i],int(sampleRate*.020));
     }
     void set(const Controls& c) noexcept { auto v=values(c); for(size_t i=0;i<v.size();++i) ramps[i].set(v[i]); }
@@ -45,23 +52,41 @@ struct Engine {
         if(a<=0.f) return .9866f*std::tanh(x);
         return a*(1.15f*x/std::sqrt(1.f+x*x))+(1.f-a)*(.9866f*std::tanh(x));
     }
-    static float logCosh(float x) noexcept { x=std::abs(x); return x+std::log1p(std::exp(-2.f*x))-.69314718056f; }
-    static float primitive(float x,float a) noexcept {
-        if(a>=1.f) return 1.15f*std::sqrt(1.f+x*x);
-        if(a<=0.f) return .9866f*logCosh(x);
-        return a*1.15f*std::sqrt(1.f+x*x)+(1.f-a)*.9866f*logCosh(x);
+    // Hermite interpolation of the even log(cosh) antiderivative. Double
+    // precision prevents cancellation on quiet inputs; analytic tails avoid
+    // clipping the drive range. The immutable table is initialized in prepare.
+    struct DigitalTable {
+        std::array<double,513> f{}, slope{};
+        DigitalTable() noexcept {
+            for(size_t i=0;i<f.size();++i){const double x=double(i)/64.;
+                f[i]=x+std::log1p(std::exp(-2.*x))-0.6931471805599453094;
+                slope[i]=std::tanh(x);}
+            f[0]=0.;
+        }
+    };
+    static const DigitalTable& digitalTable() noexcept {static const DigitalTable table;return table;}
+    static double digitalPrimitive(float input) noexcept {
+        const double x=std::abs(double(input));
+        if(x<.125){const double q=x*x;return q*(.5+q*(-1./12.+q*(1./45.+q*(-17./2520.+q*31./14175.))));}
+        if(x>=8.) return x+std::log1p(std::exp(-2.*x))-0.6931471805599453094;
+        const double scaled=x*64.;const auto i=size_t(scaled);const double t=scaled-double(i);
+        const auto& tab=digitalTable();const double a=tab.f[i],b=tab.f[i+1],m=tab.slope[i]/64.,n=tab.slope[i+1]/64.;
+        return a+t*(m+t*(3.*(b-a)-2.*m-n+t*(2.*(a-b)+m+n)));
+    }
+    static float digitalAverage(float u,float v,double fu,double fv) noexcept {
+        const double d=double(u)-double(v);
+        if(std::abs(d)<.015){const double m=(double(u)+double(v))*.5;const double t=std::tanh(m);
+            return float(.9866*(t-t*(1.-t*t)*d*d/12.));}
+        return float(.9866*(fu-fv)/d);
+    }
+    static float averageAnalog(float u,float v) noexcept {
+        return 1.15f*(u+v)/(std::sqrt(1.f+u*u)+std::sqrt(1.f+v*v));
     }
     static float antialias(float x,float old,float drive,float analog) noexcept {
-        // Evaluate both endpoints at the current drive so automation cannot
-        // create an artificial derivative of the parameter itself.
-        const float u=x*drive,v=old*drive,d=u-v;
-        // Symmetric midpoint fallback avoids cancellation for near-equal inputs.
-        // Rationalized analog primitive difference avoids cancellation and division by a tiny delta.
-        const float avg=analog>=1.f ? 1.15f*(u+v)/(std::sqrt(1.f+u*u)+std::sqrt(1.f+v*v))
-            : std::abs(d)<.015f ? shape((u+v)*.5f,analog) : (primitive(u,analog)-primitive(v,analog))/d;
-        // Average only the distortion residual, retain the current linear input.
-        // At low drive this is intentionally not a hard half-sample delay.
-        return avg+.5f*(x-old);
+        const float u=x*drive,v=old*drive;
+        const float a=analog>0.f?averageAnalog(u,v):0.f;
+        const float d=analog<1.f?digitalAverage(u,v,digitalPrimitive(u),digitalPrimitive(v)):0.f;
+        return analog*a+(1.f-analog)*d+.5f*(x-old);
     }
     static float reduction(float db,float threshold,float ratio,float knee) noexcept {
         const float slope=1.f-1.f/std::max(1.f,ratio), over=db-threshold;
@@ -69,6 +94,11 @@ struct Engine {
         return slope*std::max(0.f,over);
     }
     void process(float* left,float* right,int n) noexcept {
+        if(ramps[6].remaining==0 && ramps[6].current==1.f) processImpl<1>(left,right,n);
+        else if(ramps[6].remaining==0 && ramps[6].current==0.f) processImpl<0>(left,right,n);
+        else processImpl<-1>(left,right,n);
+    }
+    template<int Mode> void processImpl(float* left,float* right,int n) noexcept {
         const size_t channels=right?2u:1u;
         for(int i=0;i<n;++i){
             std::array<float,12> p; for(size_t j=0;j<p.size();++j)p[j]=ramps[j].next();
@@ -85,11 +115,22 @@ struct Engine {
             if(std::abs(p[11]-cachedMakeup)>0.f){cachedMakeup=p[11];cachedGain=std::pow(10.f,p[11]*.05f);}
             const float gain=cachedGain;
             if(std::abs(p[8]-cachedThreshold)>0.f || std::abs(p[10]-cachedKnee)>0.f){cachedThreshold=p[8];cachedKnee=p[10];lowerKnee=std::pow(10.f,(p[8]-.5f*p[10])*.05f);}
+            const bool sameDrive=std::abs(p[7]-previousDrive)<=0.f;
+            const bool digital=Mode==0 || (Mode<0 && p[6]<1.f), analog=Mode==1 || (Mode<0 && p[6]>0.f);
             for(size_t b=0;b<4;++b){
                 float shaped[2]{},peak=0;
                 for(size_t c=0;c<channels;++c){
                     const float x=band[b][c];
-                    shaped[c]=antialias(x,previous[b][c],p[7],p[6]); previous[b][c]=x;
+                    const float u=x*p[7],v=previous[b][c]*p[7];
+                    float a=0.f;
+                    if(analog){const float root=std::sqrt(1.f+u*u);
+                        const float oldRoot=sameDrive&&previousAnalogValid?previousAnalogRoot[b][c]:std::sqrt(1.f+v*v);
+                        a=1.15f*(u+v)/(root+oldRoot);previousAnalogRoot[b][c]=root;}
+                    float d=0.f;
+                    if(digital){const double f=digitalPrimitive(u);
+                        const double old=sameDrive&&previousDigitalValid?previousDigital[b][c]:digitalPrimitive(v);
+                        d=digitalAverage(u,v,f,old);previousDigital[b][c]=f;}
+                    shaped[c]=(digital?(analog?p[6]*a+(1.f-p[6])*d:d):a)+.5f*(x-previous[b][c]);previous[b][c]=x;
                     peak=std::max(peak,std::abs(shaped[c]));
                 }
                 float target=1.f;
@@ -100,6 +141,7 @@ struct Engine {
                 env=target+(env-target)*coeff;
                 for(size_t c=0;c<channels;++c)delta[b==0?0:1][c]+=(shaped[c]*env*gain-band[b][c])*p[b];
             }
+            previousDrive=p[7];previousDigitalValid=digital;previousAnalogValid=analog;
             left[i]=dry[0]+p[4]*((1.f-p[5])*delta[0][0]+p[5]*delta[1][0]);
             if(right)right[i]=dry[1]+p[4]*((1.f-p[5])*delta[0][1]+p[5]*delta[1][1]);
         }

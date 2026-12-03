@@ -36,6 +36,7 @@ inline SkullPalette skullPalette(SkullSkin skin) noexcept {
         case SkullSkin::Obsidian:
             return {C(0xff0c0c0e),C(0xff1a1a20),C(0xff24242b),C(0xff393942),
                     C(0xffe9edf0),C(0xffafb3bd),C(0xff585963),C(0xffbecdd6)};
+        case SkullSkin::Ossuary:
         default:  // Original SkellKey ossuary: preserve its exact existing look
             return {C(0xff0b0a09),C(0xff131210),C(0xff1b1915),C(0xff2f2b23),
                     C(0xffe9e1cc),C(0xff9b937d),C(0xff4d483c),C(0xffb6f56a)};
@@ -59,6 +60,6 @@ inline void drawSkullKeyMark(juce::Graphics& g, float x, float y,
     juce::Path nose;
     nose.addTriangle(x+13.5f,y+15.0f,x+11.6f,y+19.0f,x+15.4f,y+19.0f);
     g.fillPath(nose);
-    for(int i=0;i<3;++i)g.fillRect(x+9.6f+3.4f*i,y+22.0f,1.0f,5.0f);
+    for(int i=0;i<3;++i)g.fillRect(x+9.6f+3.4f*static_cast<float>(i),y+22.0f,1.0f,5.0f);
 }
 } // namespace skellcore::ui

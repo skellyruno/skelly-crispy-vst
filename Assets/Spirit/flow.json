@@ -1,0 +1,16 @@
+{
+  "grid": [
+    56,
+    80,
+    44
+  ],
+  "frames": 24,
+  "steps": 168,
+  "dt": 0.24,
+  "pressure_relative_divergence": 7.682403971602303e-08,
+  "density_scale": 0.2822200357913971,
+  "mean_frame_difference": 0.006430449429899454,
+  "edge_peak": 0.0,
+  "loop": "density overlap blend + cyclic frame interpolation",
+  "method": "semi-Lagrangian velocity and limited MacCormack density advection, spectral pressure projection, buoyancy and driven vortices; offline bake"
+}

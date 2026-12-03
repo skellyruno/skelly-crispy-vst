@@ -62,6 +62,14 @@ target_compile_definitions(Crisp
         JUCE_MODAL_LOOPS_PERMITTED=1
 )
 
+# Blender is an authoring tool only: embed the approved RGBA renders.
+include(cmake/CrispySpiritAtlas.cmake)
+crispy_resolve_spirit_atlas("${CMAKE_CURRENT_SOURCE_DIR}" "${CMAKE_CURRENT_BINARY_DIR}" crispy_spirit_atlas)
+juce_add_binary_data(CrispyPlanetAssets HEADER_NAME CrispyPlanetData.h NAMESPACE CrispyPlanetData SOURCES
+    Assets/Planets/planet0.png Assets/Planets/planet1.png Assets/Planets/planet2.png
+    Assets/Planets/planet3.png Assets/Planets/planet4.png Assets/Spirit/flow.png "${crispy_spirit_atlas}")
+target_link_libraries(Crisp PRIVATE CrispyPlanetAssets)
+
 # ── Link libraries ────────────────────────────────────────────────────────────
 target_link_libraries(Crisp
     PRIVATE
@@ -81,9 +89,15 @@ if(CRISPY_BUILD_TESTS)
   add_executable(CrispyShapeTests tests/ShapeTest.cpp)
   target_include_directories(CrispyShapeTests PRIVATE Source)
   add_test(NAME CrispyShapeTests COMMAND CrispyShapeTests)
+  add_executable(CrispyPrecisionTests tests/PrecisionTest.cpp)
+  target_include_directories(CrispyPrecisionTests PRIVATE Source)
+  add_test(NAME CrispyPrecisionTests COMMAND CrispyPrecisionTests)
+  add_executable(CrispyDynamicsTests tests/DynamicsTest.cpp)
+  target_include_directories(CrispyDynamicsTests PRIVATE Source)
+  add_test(NAME CrispyDynamicsTests COMMAND CrispyDynamicsTests)
   add_executable(CrispyCapture tests/Capture.cpp)
   target_include_directories(CrispyCapture PRIVATE "${CMAKE_CURRENT_BINARY_DIR}/Crisp_artefacts/JuceLibraryCode" Source)
-  target_link_libraries(CrispyCapture PRIVATE Crisp)
+  target_link_libraries(CrispyCapture PRIVATE Crisp CrispyPlanetAssets)
   # Reuse the shared-code archive instead of compiling every JUCE module again.
   target_include_directories(CrispyCapture PRIVATE "$<TARGET_PROPERTY:Crisp,INCLUDE_DIRECTORIES>")
   target_compile_definitions(CrispyCapture PRIVATE "$<TARGET_PROPERTY:Crisp,COMPILE_DEFINITIONS>")
